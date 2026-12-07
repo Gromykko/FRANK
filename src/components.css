@@ -1046,7 +1046,11 @@
 .settings-info-btn::before {
   content: '';
   position: absolute;
-  inset: -10px;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
 }
 
 /* Instant tooltip: a native title waits out the OS hover delay, but a
@@ -1335,8 +1339,8 @@
 }
 
 .limit-value-row.is-mini .step-btn {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   font-size: var(--text-title);
   border-radius: var(--radius-sm);
 }
@@ -2411,7 +2415,7 @@ button.legend-toggle.is-on {
   border-bottom: 2px solid var(--panel-border);
   padding: 20px 24px 12px 24px;
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 36px;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;
   margin-bottom: 0;
 }
@@ -2427,8 +2431,8 @@ button.legend-toggle.is-on {
 
 .manual-header-close {
   grid-column: 3;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2611,6 +2615,7 @@ button.legend-toggle.is-on {
 
 .manual-close-btn {
   width: 100%;
+  min-height: 44px;
   margin-top: 8px;
   padding: 11px 0;
   background: transparent;
@@ -3061,6 +3066,7 @@ button.legend-toggle.is-on {
    a state the operator should be able to see at a glance. */
 .frank-weather-toggle {
   width: 100%;
+  min-height: 44px;
   margin-top: 8px;
   padding: 9px 12px;
   border: 1px solid var(--control-border);
@@ -3263,11 +3269,11 @@ button.legend-toggle.is-on {
   appearance: none;
   background: none;
   border: none;
-  /* Generous tap padding (negative margin keeps the visual footprint): the
-     visible label is ~17px tall, but the touch target must clear the 24px
-     floor — it sits one row-gap under the 44px theme button. */
+  /* The city name is a control. Reserve its tap height in the layout so it
+     cannot steal touches from the theme button in the row above. */
+  min-height: 44px;
   padding: 6px;
-  margin: -6px;
+  margin: 0 -6px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
