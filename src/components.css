@@ -513,10 +513,14 @@
 
 /* Timeline matrix layout */
 .timeline-bar-container {
+  /* The matrix is read repeatedly on a phone: give its numbers and labels
+     more room without enlarging unrelated controls or prose. */
+  --text-instrument: 0.8125rem;
+  --text-caption: 0.875rem;
   --hour-cell-width: 2.75rem;
-  --timeline-legend-w: 3.25rem;
-  --timeline-row-h: 2rem;
-  --timeline-wind-h: 2.75rem;
+  --timeline-legend-w: 4rem;
+  --timeline-row-h: 2.25rem;
+  --timeline-wind-h: 3rem;
 }
 
 .timeline-day-tabs {
@@ -555,15 +559,9 @@
 }
 
 .timeline-legend-col {
-  /* The labels are flush RIGHT against the chart, so this width is really the
-     size of the gap to their LEFT. It has a floor, and the floor is the widest
-     word that CANNOT wrap: "Weather" is 46px, and at 44px it overflowed seven
-     pixels past the panel's own text margin, ending up left of the bullets and
-     the prose it should line up with. Danish never showed it - "Vejr" is 22px -
-     which is why measuring one language was not enough.
-     52px puts "Weather" at exactly the x the paragraph beneath the chart starts
-     from, with the units wrapping to a second line as before. Re-measure both
-     languages before changing it. */
+  /* Right-aligned labels need room for the longest unbroken word in either
+     language, including English "Weather". Grow this column with the type;
+     units may wrap to a second line. */
   width: var(--timeline-legend-w, 52px);
   padding-left: 0;
   flex-shrink: 0;
@@ -646,9 +644,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  /* The arrow is a 14px glyph inside a 14px box with no internal padding, so a
-     2px gap read as the number touching the arrowhead. The row is 44px tall and
-     holds 14 + 11px of content, so the space was there to give. */
+  /* Separate the direction arrow from the speed, even at normal text size. */
   gap: 4px;
 }
 
