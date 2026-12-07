@@ -17,7 +17,6 @@
     "worker:types": "wrangler types worker-configuration.d.ts --config wrangler.jsonc",
     "worker:types:check": "wrangler types worker-configuration.d.ts --config wrangler.jsonc --check",
     "worker:typecheck": "tsc --project tsconfig.worker.json && tsc --project tests/worker/tsconfig.json && tsc --project tests/worker-runtime/tsconfig.json",
-    "worker:deploy": "wrangler deploy",
     "worker:dry-run": "wrangler deploy --dry-run",
     "worker:dev": "wrangler dev",
     "worker:gc-kv": "node scripts/gc-worker-kv.mjs",
@@ -36,7 +35,7 @@
     "recharts": "^3.9.1"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "0.22.0",
+    "@cloudflare/vitest-plugin": "1.10.4",
     "@types/node": "^24.13.2",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
@@ -45,8 +44,8 @@
     "oxlint": "^1.71.0",
     "playwright": "^1.61.1",
     "typescript": "~6.0.2",
-    "vite": "^8.1.1",
-    "vitest": "^4.1.10",
-    "wrangler": "4.124.0"
+    "vite": "~8.2.6",
+    "vitest": "^4.1.12",
+    "wrangler": "4.171.1"
   }
 }

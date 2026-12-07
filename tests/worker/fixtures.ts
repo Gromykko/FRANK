@@ -136,9 +136,13 @@ export function makeTestEnv(
   };
 }
 
-class TestSpan {
+class TestSpan implements Span {
   get isTraced(): boolean {
     return false;
+  }
+
+  spanContext(): TracingSpanContext {
+    return { traceId: '0'.repeat(32), spanId: '0'.repeat(16), traceFlags: 0 };
   }
 
   setAttribute(): this {
@@ -146,6 +150,24 @@ class TestSpan {
   }
 
   setAttributes(): this {
+    return this;
+  }
+
+  recordException(): void {}
+
+  updateName(): this {
+    return this;
+  }
+
+  setStatus(): this {
+    return this;
+  }
+
+  addLink(): this {
+    return this;
+  }
+
+  addLinks(): this {
     return this;
   }
 
@@ -170,6 +192,16 @@ const testTracing: Tracing = {
   startSpan(): Span {
     return new TestSpan();
   },
+  getActiveSpan(): undefined {
+    return undefined;
+  },
+  withActiveSpan<T, A extends unknown[]>(
+    _span: Span,
+    callback: (...args: A) => T,
+    ...args: A
+  ): T {
+    return callback(...args);
+  },
   Span: TestSpan,
 };
 
@@ -187,6 +219,9 @@ export function makeTestExecutionContext(
     exports,
     props: undefined,
     tracing: testTracing,
+    mapVirtualHost(): never {
+      throw new Error('Unexpected ctx.mapVirtualHost call');
+    },
     abort(reason?: unknown): never {
       throw reason instanceof Error
         ? reason
