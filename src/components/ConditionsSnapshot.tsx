@@ -178,7 +178,7 @@ export default function ConditionsSnapshot({
         </div>
       )}
 
-      <div className={`snapshot-reasons-container rating-${rating}`}>
+      <div id="forecast-explanation" tabIndex={-1} className={`snapshot-reasons-container rating-${rating}`}>
         {/* RATING_WORD, not t(rating): the raw keys translate to a second
             vocabulary ("sikker/pas på/fare") that the status bar never uses. */}
         <span className="sr-only">{t('Overall rating: {0}.', t(RATING_WORD[rating]))}</span>

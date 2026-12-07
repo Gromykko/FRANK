@@ -403,7 +403,11 @@ export default memo(function PaddlePlanner({ data, statuses, windows, warnings, 
                       ? t('No launch windows pass all your checks. One continuous stretch is long enough, but it contains at least one hour rated Check before launch. Review it in the timeline above.')
                       : nearLimitCount > 1
                         ? t('No launch windows pass all your checks. {0} continuous stretches are long enough, but each contains at least one hour rated Check before launch. Review them in the timeline above.', nearLimitCount)
-                        : t('No launch windows fit all your selected checks yet. Open an hour to see what needs attention, or check again after the forecast updates.')}
+                        : <>
+                          {t('No launch windows fit all your selected checks yet.')}{' '}
+                          <a className="launch-explanation-link" href="#forecast-explanation">{t('Open an hour')}</a>{' '}
+                          {t('to see what needs attention, or check again after the forecast updates.')}
+                        </>}
               </div>
             ) : viewMode === 'list' ? (
               /* Tide-table list: day-grouped — the Gantt sibling shows the

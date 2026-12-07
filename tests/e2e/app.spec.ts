@@ -80,6 +80,40 @@ test('critical controls work in the production bundle', async ({ page }, testInf
   expect(runtimeErrors).toEqual([]);
 });
 
+test('the empty-window link returns to the selected explanation without changing the hour', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'service-worker-chromium');
+  await mockForecastWorker(page);
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Skift til engelsk' }).click();
+  await page.locator('.collapse-title-btn').click();
+  // The fixture is 17°C throughout. A boundary of 18°C leaves no qualifying
+  // windows, so the real empty-state branch renders without mocking the UI.
+  const increase = page.getByRole('button', { name: 'Increase water temperature check boundary', exact: true });
+  for (let i = 0; i < 3; i++) await increase.click();
+  await page.locator('.timeline-overlay-cell').nth(2).click();
+  const selected = page.locator('.timeline-overlay-cell.is-selected');
+  const selectedLabel = await selected.getAttribute('aria-label');
+  const explanation = page.locator('#forecast-explanation');
+  const explanationText = await explanation.innerText();
+  const link = page.getByRole('link', { name: 'Open an hour', exact: true });
+  await expect(link).toBeVisible();
+
+  // Keyboard activation must move focus as well as scroll. Repeating the
+  // same fragment link after scrolling away must still reveal the reasons.
+  await link.focus();
+  await link.press('Enter');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await expect(explanation).toBeFocused();
+    await expect(explanation).toBeInViewport();
+    await expect(selected).toHaveAttribute('aria-label', selectedLabel!);
+    await expect(explanation).toHaveText(explanationText, { useInnerText: true });
+    if (attempt === 0) {
+      await link.scrollIntoViewIfNeeded();
+      await link.click();
+    }
+  }
+});
+
 test('language and location choices survive their reload paths', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-chromium');
   const mock = await mockForecastWorker(page);

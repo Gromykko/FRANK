@@ -1816,6 +1816,22 @@
   border-radius: var(--radius-md);
 }
 
+.launch-explanation-link {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.launch-explanation-link:focus-visible,
+#forecast-explanation:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+#forecast-explanation {
+  scroll-margin-top: 1rem;
+}
+
 /* Tide-table list: day-grouped launch windows, vertical scroll only — exact
    times in a scannable column, the numbers/caveats/actions the Gantt sibling
    deliberately omits. No horizontal gestures. */

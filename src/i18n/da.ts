@@ -348,8 +348,11 @@ export const da: Record<string, string> = {
   'Calendar': 'Kalender',
   'Some hours are within your limits, but never {0} in a row. Lower the minimum duration in Your Limits, or try another trip mode.':
     'Nogle timer ligger inden for dine grænser, men aldrig {0} i træk. Sænk minimumsvarigheden under Dine grænser, eller prøv en anden turprofil.',
-  'No launch windows fit all your selected checks yet. Open an hour to see what needs attention, or check again after the forecast updates.':
-    'Der er endnu ingen rovinduer, som opfylder alle dine valgte tjek. Åbn en time for at se, hvad du skal være opmærksom på, eller tjek igen, når prognosen er opdateret.',
+  'No launch windows fit all your selected checks yet.':
+    'Der er endnu ingen rovinduer, som opfylder alle dine valgte tjek.',
+  'Open an hour': 'Åbn en time',
+  'to see what needs attention, or check again after the forecast updates.':
+    'for at se, hvad du skal være opmærksom på, eller tjek igen, når prognosen er opdateret.',
   'No launch windows pass all your checks. One continuous stretch is long enough, but it contains at least one hour rated Check before launch. Review it in the timeline above.':
     'Ingen rovinduer opfylder alle dine tjek. Én sammenhængende periode er lang nok, men den indeholder mindst én time, der er vurderet Tjek før du tager på vandet. Gennemgå den i tidslinjen ovenfor.',
   'No launch windows pass all your checks. {0} continuous stretches are long enough, but each contains at least one hour rated Check before launch. Review them in the timeline above.':
