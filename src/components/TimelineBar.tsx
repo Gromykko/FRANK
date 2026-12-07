@@ -66,7 +66,7 @@ export default memo(function TimelineBar({ data, statuses, selectedIndex, onSele
   // Context consumption inside the memo'd body — a language change re-renders
   // this component even though its props are identity-stable.
   const { t } = useLang();
-  const hourCellWidth = HOUR_CELL_WIDTH;
+  const [hourCellWidth, setHourCellWidth] = useState(HOUR_CELL_WIDTH);
 
   // Memoize displayData so it doesn't recreate on every render
   const displayData = useMemo(() => {
@@ -79,6 +79,21 @@ export default memo(function TimelineBar({ data, statuses, selectedIndex, onSele
 
   // Drag-to-scroll ref and state
   const scrollRef = useRef<HTMLDivElement>(null);
+  // CSS columns grow with the reader's text size. Use their rendered width
+  // for day navigation, snapping and chart sync rather than assuming 44px.
+  useEffect(() => {
+    const cell = scrollRef.current?.querySelector<HTMLElement>('.timeline-block');
+    if (!cell) return;
+    const measure = () => {
+      const width = cell.getBoundingClientRect().width;
+      if (width > 0) setHourCellWidth(width);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(cell);
+    return () => observer.disconnect();
+  }, [displayData]);
   const isDraggingRef = useRef(false);
   const startXRef = useRef(0);
   const offsetLeftRef = useRef(0);

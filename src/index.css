@@ -474,6 +474,7 @@ h1, h2, h3, h4, h5, h6 {
      min-width: auto and therefore refuse to shrink — the row overran the panel
      at 320px. */
   min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
 }
 

@@ -215,6 +215,64 @@ test('the explicit safety verdict survives every phone breakpoint', async ({ pag
   expect(phoneOverflowPx).toBeLessThanOrEqual(1);
 });
 
+test('enlarged phone text reflows without losing forecast column alignment or day selection', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chromium');
+  await mockForecastWorker(page);
+  await page.goto('./');
+  await expect(page.locator('.snapshot-value').first()).toBeVisible();
+  await page.evaluate(async () => { await document.fonts.ready; });
+
+  // iPhone 12 and iPhone 15/Pixel 5 widths. Enlarge text itself, rather than
+  // zooming a screenshot: the layout has to give the words additional room.
+  for (const language of ['da', 'en']) {
+    if (language === 'en') await page.getByRole('button', { name: 'Skift til engelsk' }).click();
+    for (const width of [390, 393]) {
+      await page.setViewportSize({ width, height: 852 });
+      await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+      await expect.poll(() => page.locator('.timeline-block').first().evaluate(
+        (element) => Math.round(element.getBoundingClientRect().width),
+      )).toBe(88);
+
+      const layout = await page.evaluate(() => {
+        const bounds = (selector: string) => [...document.querySelectorAll(selector)].map((e) => e.getBoundingClientRect());
+        const profiles = bounds('.frank-mode');
+        const readings = bounds('.snapshot-cell');
+        const rows = bounds('.meteogram-row');
+        const labels = bounds('.timeline-legend-label');
+        return {
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          profileRows: new Set(profiles.map((r) => Math.round(r.top))).size,
+          readingsOverlap: readings.some((a, i) => readings.slice(i + 1).some((b) => (
+            a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+          ))),
+          rowAlignment: rows.map((r, i) => Math.abs(r.top - labels[i].top)),
+          windCellHeight: document.querySelector('.meteogram-cell.tall')!.getBoundingClientRect().height,
+          windRowHeight: document.querySelector('.meteogram-row.tall')!.getBoundingClientRect().height,
+        };
+      });
+      expect(layout.overflow).toBeLessThanOrEqual(1);
+      expect(layout.profileRows).toBe(2);
+      expect(layout.readingsOverlap).toBe(false);
+      expect(layout.rowAlignment.every((offset) => offset <= 1)).toBe(true);
+      expect(Math.abs(layout.windCellHeight - layout.windRowHeight)).toBeLessThanOrEqual(1);
+
+      const nextDay = page.locator('.day-tab-btn').nth(1);
+      await nextDay.click();
+      await expect(page.locator('.day-tab-btn.active')).toHaveText((await nextDay.textContent())!);
+      await expect.poll(() => page.locator('.timeline-overlay-cell.is-selected').evaluate((selected) => {
+        const column = selected.getBoundingClientRect();
+        const viewport = selected.closest('.scrollable-timeline')!.getBoundingClientRect();
+        return column.left >= viewport.left - 1 && column.right <= viewport.right + 1;
+      })).toBe(true);
+
+      await page.evaluate(() => { document.documentElement.style.fontSize = '100%'; });
+      await expect.poll(() => page.locator('.frank-mode').evaluateAll((buttons) => (
+        new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().top))).size
+      ))).toBe(1);
+    }
+  }
+});
+
 test('zero ready locations produce one calm app-wide preparation screen', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'service-worker-chromium');
   const mock = await mockInitializingForecastWorker(page);

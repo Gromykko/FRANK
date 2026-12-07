@@ -43,7 +43,7 @@
   transition: background 0.2s ease, opacity 0.2s ease;
 }
 .meteogram-cell.tall {
-  height: 44px; /* Taller height for wind row (icon + text + gap) */
+  height: 100%; /* Follow the wind row when the reader enlarges text. */
 }
 /* Night cells dim via background tint only — element opacity would drag the
    values below readable contrast. */
@@ -513,7 +513,10 @@
 
 /* Timeline matrix layout */
 .timeline-bar-container {
-  --hour-cell-width: 44px;
+  --hour-cell-width: 2.75rem;
+  --timeline-legend-w: 3.25rem;
+  --timeline-row-h: 2rem;
+  --timeline-wind-h: 2.75rem;
 }
 
 .timeline-day-tabs {
@@ -566,14 +569,14 @@
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  padding-top: 32px; /* matches the colored timeline-track height exactly */
+  padding-top: var(--timeline-row-h); /* matches the timeline-track height */
   border-right: 1px solid var(--panel-border);
   background: var(--panel-bg);
   z-index: 10;
 }
 
 .timeline-legend-label {
-  height: 32px;
+  height: var(--timeline-row-h);
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -586,7 +589,7 @@
 }
 
 .timeline-legend-label.tall {
-  height: 44px;
+  height: var(--timeline-wind-h);
 }
 
 .scrollable-timeline {
@@ -605,7 +608,7 @@
 }
 
 .timeline-track {
-  height: 32px;
+  height: var(--timeline-row-h);
 }
 
 .timeline-block {
@@ -624,11 +627,11 @@
 
 .meteogram-row {
   align-items: center;
-  height: 32px;
+  height: var(--timeline-row-h);
 }
 
 .meteogram-row.tall {
-  height: 44px;
+  height: var(--timeline-wind-h);
 }
 
 .meteogram-cell {
@@ -1167,6 +1170,8 @@
 .limit-titles {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .limit-name {
@@ -2763,6 +2768,7 @@ button.legend-toggle.is-on {
 }
 
 .frank-device-shell {
+  container: device / inline-size;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2973,6 +2979,7 @@ button.legend-toggle.is-on {
    slides between detents - with a plain-words line naming what the active
    mode actually does. Lives at the top of the section stack. */
 .trip-profile-panel {
+  container: profiles / inline-size;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -3563,6 +3570,7 @@ button.legend-toggle.is-on {
 
 /* ② Conditions snapshot: the at-a-glance card */
 .snapshot {
+  container: conditions / inline-size;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -3951,6 +3959,79 @@ button.legend-toggle.is-on {
 
   .manual-header {
     padding: 16px;
+  }
+}
+
+/* These breakpoints follow text size as well as available space. The regular
+   phone layout stays compact; enlarged text gets additional rows. */
+@container profiles (max-width: 15em) {
+  .frank-mode-bank {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px;
+  }
+
+  .frank-mode-indicator {
+    display: none;
+  }
+
+  .frank-mode.is-on {
+    background: var(--primary);
+  }
+
+  .frank-mode-label {
+    overflow-wrap: anywhere;
+  }
+}
+
+@container conditions (max-width: 15em) {
+  .snapshot-grid,
+  .snapshot-row,
+  .snapshot.is-outlook .snapshot-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .snapshot-cell,
+  .snapshot.is-outlook .snapshot-cell {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    text-align: left;
+    padding-left: 0;
+  }
+
+  .snapshot-cell > .snapshot-label,
+  .snapshot.is-outlook .snapshot-cell-end > .snapshot-label {
+    flex-basis: 100%;
+    text-align: left;
+  }
+
+  .snapshot-context-label {
+    display: block;
+  }
+
+  .snapshot-value,
+  .snapshot-value.snapshot-wind,
+  .snapshot-wind-visual {
+    max-width: 100%;
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+}
+
+@container device (max-width: 15em) {
+  .frank-device-columns {
+    grid-template-areas:
+      'display display'
+      'crt actions'
+      'name name'
+      'location location';
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+
+  .frank-nameplate,
+  .frank-location {
+    justify-self: center;
   }
 }
 
