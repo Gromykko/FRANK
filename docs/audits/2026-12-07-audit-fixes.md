@@ -1,6 +1,6 @@
 # December audit fixes
 
-Implemented locally on 7 December 2026 after approval of the [engineering audit](2026-12-07-engineering-audit.md). All seven confirmed findings have fixes and regression coverage. The checkout already contained substantial earlier work; it was preserved. This report distinguishes the new fixes from that existing diff. Nothing was committed, pushed, or deployed during this implementation.
+Implemented on 7 December 2026 after approval of the [engineering audit](2026-12-07-engineering-audit.md). All seven confirmed findings have fixes and regression coverage. The checkout already contained substantial earlier work; it was preserved. This report distinguishes the new fixes from that existing diff. Implementation was verified locally before the subsequent request to publish; release preparation is recorded below.
 
 ## What changed
 
@@ -109,3 +109,5 @@ The tooling update uses Wrangler 4.171.1, Vite 8.2.6 and Vitest 4.1.12. Cloudfla
 `worker-configuration.d.ts` was regenerated with the project command for the new Wrangler runtime declarations. The compatibility date and production binding configuration were not changed. The new generated interfaces also require updating the test-only execution-context and tracing stubs; those additions do not alter production behavior.
 
 After the tooling update, lint, all 917 unit tests, all seven Worker runtime tests, generated-type checks, Worker type checks, the release contract, the Worker dry run and the production build passed again. The browser run again passed 14 checks with the same 18 existing project skips. Logs are retained as `publish-unit.log` and `publish-e2e.log` in the local evidence directory.
+
+The first publication run stopped at `npm ci`: the lockfile omitted two optional transitive entries, `@emnapi/runtime` and `@emnapi/core`. This was reproduced using npm 10 in an empty directory. An initial regeneration also introduced an unintended local package link; that follow-up run was cancelled before candidate upload. The corrected regeneration retains the tested package versions, includes the missing entries and contains no local links. Neither attempt changed production, and no CI gate was bypassed.
