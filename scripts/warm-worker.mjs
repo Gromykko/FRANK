@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import locationData from '../src/config/locations.json' with { type: 'json' };
+import { assertReadyRelease, MAX_READINESS_BODY_BYTES, readReadinessJson, requireCandidateVersion } from './worker-readiness.mjs';
 
 export const WARM_LOCATION_IDS = Object.freeze(locationData.map(({ id }) => id));
 
@@ -66,6 +67,8 @@ async function requestLocation({
   deadlineAt,
   requestTimeoutMs,
   logger,
+  expectedRelease,
+  expectedVersionId,
 }) {
   const remainingMs = deadlineAt - now();
   if (remainingMs <= 0) return { ready: false, retryInMs: Number.POSITIVE_INFINITY };
@@ -87,6 +90,20 @@ async function requestLocation({
   }
 
   if (response.status === 200) {
+    try {
+      const payload = await readReadinessJson(response, MAX_READINESS_BODY_BYTES);
+      assertReadyRelease(response, payload?.sources?.release, expectedRelease, expectedVersionId);
+      const location = locationData.find((entry) => entry.id === locationId);
+      if (response.headers.get('X-FRANK-Generation-Ready') !== 'true'
+        || payload?.sources?.location?.id !== locationId
+        || payload.sources.location.forecastConfigRevision !== location.forecastConfigRevision
+        || payload.sources.payloadVersion !== expectedRelease.payloadVersion
+        || !Array.isArray(payload.hourly) || payload.hourly.length === 0) {
+        throw new Error('Forecast is not ready for the requested location.');
+      }
+    } catch {
+      throw new Error(`[worker-warm] ${locationId}: HTTP 200 did not confirm the candidate forecast ready.`);
+    }
     logger.info(`[worker-warm] ${locationId}: ready (200).`);
     return { ready: true, retryInMs: 0 };
   }
@@ -103,7 +120,7 @@ async function requestLocation({
 
   let payload;
   try {
-    payload = await response.json();
+    payload = await readReadinessJson(response, 64 * 1024);
   } catch {
     throw new Error(`[worker-warm] ${locationId}: HTTP 503 response was not valid JSON.`);
   }
@@ -130,6 +147,8 @@ function deadlineError(locationIds) {
 export async function warmWorkerLocations({
   baseUrl,
   token,
+  expectedVersionId,
+  expectedRelease,
   fetchImpl = globalThis.fetch,
   now = Date.now,
   sleepImpl = sleep,
@@ -139,6 +158,8 @@ export async function warmWorkerLocations({
 } = {}) {
   const resolvedBaseUrl = normalizedBaseUrl(baseUrl);
   const resolvedToken = requireSetting(token, 'FRANK_WARM_TOKEN');
+  requireCandidateVersion(expectedVersionId);
+  if (!expectedRelease) throw new Error('[worker-warm] Expected release is missing.');
   positiveDuration(totalTimeoutMs, 'totalTimeoutMs');
   positiveDuration(requestTimeoutMs, 'requestTimeoutMs');
   if (typeof fetchImpl !== 'function' || typeof now !== 'function' || typeof sleepImpl !== 'function') {
@@ -183,6 +204,8 @@ export async function warmWorkerLocations({
       deadlineAt,
       requestTimeoutMs,
       logger,
+      expectedVersionId,
+      expectedRelease,
     });
     if (result.ready) {
       pending.delete(locationId);
@@ -199,9 +222,13 @@ export async function warmWorkerLocations({
 }
 
 async function runCli() {
+  const { loadReleaseContract } = await import('./load-release-contract.mjs');
+  const { release } = await loadReleaseContract();
   await warmWorkerLocations({
     baseUrl: process.env.FRANK_WORKER_BASE_URL,
     token: process.env.FRANK_WARM_TOKEN,
+    expectedVersionId: process.env.CANDIDATE_VERSION_ID,
+    expectedRelease: release,
   });
 }
 

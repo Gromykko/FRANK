@@ -8,7 +8,7 @@ export const SUPPORTED_FORECAST_API_SCHEMA_VERSIONS = [2] as const;
 // weather condition was removed. Retired schemas are not routed or advertised;
 // this list is a permanent audit fact, not a compatibility promise.
 export const RETIRED_FORECAST_API_SCHEMA_VERSIONS = [1] as const;
-export const FORECAST_MODEL_REVISION = 60;
+export const FORECAST_MODEL_REVISION = 62;
 export const ASSEMBLED_FORECAST_CACHE_SCHEMA_VERSION = 2;
 
 // Unlike the versions above, this one is a CROSS-RELEASE contract, not a
@@ -26,7 +26,7 @@ export const MARINE_INGREDIENT_CACHE_SCHEMA_VERSION = 3;
 // new generation in parallel, proves every public location is complete, and
 // only then receives production traffic. Never replace this with an eventually
 // consistent KV "active generation" pointer.
-export const FORECAST_DATA_GENERATION_ID = 'api2-model60';
+export const FORECAST_DATA_GENERATION_ID = 'api2-model62';
 
 // `payloadVersion` is the browser/Worker payload-shape stamp. It remains
 // independent from the API, model, and storage identities.
@@ -66,10 +66,10 @@ export type ForecastReleaseMetadata = ReleaseMetadata;
 export const AUDITED_PREVIOUS_FORECAST_GENERATIONS: readonly Readonly<ReleaseMetadata>[] = Object.freeze([
   Object.freeze({
     apiSchemaVersion: 2,
-    modelRevision: 59,
+    modelRevision: 60,
     assembledCacheSchema: 2,
     marineCacheSchema: 3,
-    dataGenerationId: 'api2-model59',
+    dataGenerationId: 'api2-model60',
     payloadVersion: 8,
   }),
 ]);

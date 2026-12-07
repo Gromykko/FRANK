@@ -1,19 +1,45 @@
 // @vitest-environment node
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
+import { CURRENT_RELEASE, FORECAST_RELEASE_HEADERS } from '../../src/features/forecast/releaseContract';
 import {
   DEFAULT_WARM_TOTAL_TIMEOUT_MS,
   DEFAULT_WARM_REQUEST_TIMEOUT_MS,
   WARM_LOCATION_IDS,
   WARM_LOCATION_STAGGER_MS,
-  warmWorkerLocations,
+  warmWorkerLocations as runWarmWorkerLocations,
 } from '../../scripts/warm-worker.mjs';
+import { readReadinessJson, verifyProductionWorker } from '../../scripts/worker-readiness.mjs';
+import locationData from '../../src/config/locations.json';
 
 const BASE_URL = 'https://frank-forecast.example.workers.dev';
 const TOKEN = 'test-deployment-warm-token';
+const VERSION_ID = '12345678-1111-2222-3333-444444444444';
+const EXPECTED = { expectedVersionId: VERSION_ID, expectedRelease: CURRENT_RELEASE };
+const warmWorkerLocations: typeof runWarmWorkerLocations = (options) => runWarmWorkerLocations({ ...EXPECTED, ...options });
 
-function readyResponse() {
-  return new Response('{}', { status: 200 });
+function releaseHeaders() {
+  return {
+    'X-FRANK-Worker-Version': VERSION_ID,
+    [FORECAST_RELEASE_HEADERS.apiSchema]: String(CURRENT_RELEASE.apiSchemaVersion),
+    [FORECAST_RELEASE_HEADERS.modelRevision]: String(CURRENT_RELEASE.modelRevision),
+    [FORECAST_RELEASE_HEADERS.dataGeneration]: CURRENT_RELEASE.dataGenerationId,
+    [FORECAST_RELEASE_HEADERS.assembledCacheSchema]: String(CURRENT_RELEASE.assembledCacheSchema),
+    [FORECAST_RELEASE_HEADERS.marineCacheSchema]: String(CURRENT_RELEASE.marineCacheSchema),
+    [FORECAST_RELEASE_HEADERS.payloadVersion]: String(CURRENT_RELEASE.payloadVersion),
+    [FORECAST_RELEASE_HEADERS.generationReady]: 'true',
+  };
+}
+
+function readyResponse(locationId: string) {
+  return new Response(JSON.stringify({
+    hourly: [{ time: '2026-12-07T12:00:00Z' }],
+    sources: {
+      release: CURRENT_RELEASE,
+      payloadVersion: CURRENT_RELEASE.payloadVersion,
+      location: { id: locationId, forecastConfigRevision: locationData.find(({ id }) => id === locationId)?.forecastConfigRevision },
+    },
+  }), { status: 200, headers: releaseHeaders() });
 }
 
 function initializingResponse(retryAfter: string | null = '2', code = 'FORECAST_INITIALIZING') {
@@ -32,12 +58,46 @@ function silentLogger() {
 }
 
 describe('deployment Worker warm-up', () => {
+  it.each([
+    ['HTML', '<html>wrong application</html>', {}],
+    ['empty JSON', '{}', {}],
+    ['not ready', JSON.stringify({ hourly: [{}], sources: { location: { id: 'horsens' }, release: CURRENT_RELEASE } }), {
+      'X-FRANK-Generation-Ready': 'false',
+    }],
+  ])('does not count a 200 %s response as a ready forecast', async (_label, body, headers) => {
+    let nowMs = 0;
+    const fetchImpl = vi.fn(async () => new Response(body, { status: 200, headers }));
+    await expect(warmWorkerLocations({
+      baseUrl: BASE_URL,
+      token: TOKEN,
+      fetchImpl,
+      now: () => nowMs,
+      sleepImpl: async (ms: number) => { nowMs += ms; },
+      logger: silentLogger(),
+    })).rejects.toThrow();
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+
   it('derives the exact warm set from the location manifest', async () => {
     const locations = JSON.parse(
       await readFile('src/config/locations.json', 'utf8'),
     ) as Array<{ id: string }>;
 
     expect(WARM_LOCATION_IDS).toEqual(locations.map(({ id }) => id));
+  });
+
+  it.each(['wrong location', 'wrong version', 'wrong release', 'not ready', 'oversized body'])('rejects a 200 with %s and does not log its body', async (problem) => {
+    const response = readyResponse(problem === 'wrong location' ? 'vejle' : 'horsens');
+    if (problem === 'wrong version') response.headers.set('X-FRANK-Worker-Version', 'old-version');
+    if (problem === 'wrong release') response.headers.set(FORECAST_RELEASE_HEADERS.dataGeneration, 'old-generation');
+    if (problem === 'not ready') response.headers.set(FORECAST_RELEASE_HEADERS.generationReady, 'false');
+    if (problem === 'oversized body') response.headers.set('Content-Length', String(3 * 1024 * 1024));
+    const logger = silentLogger();
+    const fetchImpl = vi.fn(async () => response);
+    await expect(warmWorkerLocations({ baseUrl: BASE_URL, token: TOKEN, fetchImpl, logger }))
+      .rejects.toThrow('did not confirm the candidate forecast ready');
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(logger.info).not.toHaveBeenCalled();
   });
 
   it('warms every exact forecast URL serially with staggered starts, bearer auth, and no secret logging', async () => {
@@ -51,7 +111,7 @@ describe('deployment Worker warm-up', () => {
       maximumInFlight = Math.max(maximumInFlight, inFlight);
       await Promise.resolve();
       inFlight -= 1;
-      return readyResponse();
+      return readyResponse(locationIdFrom(String(_input)));
     });
     const sleepImpl = vi.fn(async (delayMs: number) => {
       nowMs += delayMs;
@@ -100,7 +160,7 @@ describe('deployment Worker warm-up', () => {
       if (locationId === strugglingLocationId && strugglingLocationAttempts++ === 0) {
         return initializingResponse('10');
       }
-      return readyResponse();
+      return readyResponse(locationId);
     });
     const sleepImpl = vi.fn(async (delayMs: number) => {
       nowMs += delayMs;
@@ -143,7 +203,7 @@ describe('deployment Worker warm-up', () => {
       if (locationId === strugglingLocationId && strugglingLocationAttempts++ < 2) {
         return initializingResponse('90');
       }
-      return readyResponse();
+      return readyResponse(locationId);
     });
     const sleepImpl = vi.fn(async (delayMs: number) => {
       nowMs += delayMs;
@@ -182,7 +242,7 @@ describe('deployment Worker warm-up', () => {
     let nowMs = 1_000;
     const strugglingLocationId = WARM_LOCATION_IDS[0];
     const fetchImpl = vi.fn(async (url: string) =>
-      locationIdFrom(url) === strugglingLocationId ? initializingResponse('2') : readyResponse());
+      locationIdFrom(url) === strugglingLocationId ? initializingResponse('2') : readyResponse(locationIdFrom(url)));
     const sleepImpl = vi.fn(async (delayMs: number) => {
       nowMs += delayMs;
     });
@@ -224,7 +284,7 @@ describe('deployment Worker warm-up', () => {
   });
 
   it('rejects missing repository settings before fetch and never exposes the token in errors', async () => {
-    const fetchImpl = vi.fn(async () => readyResponse());
+    const fetchImpl = vi.fn(async () => readyResponse('horsens'));
     await expect(warmWorkerLocations({
       baseUrl: '',
       token: TOKEN,
@@ -358,6 +418,10 @@ describe('deployment Worker warm-up', () => {
     expect(triggerSyncStep).toBeLessThan(cleanupStep);
     expect(promoteJobBody.match(/npx wrangler triggers deploy/g)).toHaveLength(1);
     expect(promoteJobBody.match(/npm run worker:gc-kv/g)).toHaveLength(1);
+    expect(promotionGateBody).toContain('run: node scripts/worker-readiness.mjs');
+    expect(promotionGateBody).not.toContain('curl -fsS');
+    expect(warmJobBody).toContain('run: npm ci');
+    expect(warmJobBody).toContain('CANDIDATE_VERSION_ID: ${{ needs.upload_candidate.outputs.version_id }}');
     expect(cleanupStepBody).toContain('continue-on-error: true');
 
     expect(pagesJobBody).toContain(
@@ -375,5 +439,70 @@ describe('deployment Worker warm-up', () => {
       await readFile('wrangler.jsonc', 'utf8'),
     ) as { preview_urls?: unknown };
     expect(wranglerConfig.preview_urls).toBe(true);
+  });
+});
+
+describe('production readiness gate', () => {
+  it('cancels a streamed response that exceeds the byte bound without Content-Length', async () => {
+    const cancel = vi.fn();
+    const response = new Response(new ReadableStream({
+      start(controller) { controller.enqueue(new TextEncoder().encode('{"text":"too long"}')); },
+      cancel,
+    }));
+    await expect(readReadinessJson(response, 10)).rejects.toThrow('too large');
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it('rejects invalid UTF-8 rather than accepting replacement characters in JSON', async () => {
+    const bytes = new Uint8Array([123, 34, 120, 34, 58, 34, 195, 34, 125]);
+    await expect(readReadinessJson(new Response(bytes), 100)).rejects.toThrow('not valid JSON');
+  });
+
+  function healthResponse() {
+    return new Response(JSON.stringify({
+      service: 'frank-forecast', ok: true, storageAvailable: true,
+      release: { target: CURRENT_RELEASE, allLocationsReady: true, ready: WARM_LOCATION_IDS },
+      locations: WARM_LOCATION_IDS.map((id: string) => ({ id, hasCache: true, exactGenerationReady: true })),
+    }), { status: 200, headers: releaseHeaders() });
+  }
+
+  it('accepts a healthy release with warning summaries larger than 64 KiB', async () => {
+    const body = await healthResponse().json();
+    for (const location of body.locations) location.warningsSummary = 'w'.repeat(14_000);
+    const serialized = JSON.stringify(body);
+    expect(Buffer.byteLength(serialized)).toBeGreaterThan(64 * 1024);
+    const fetchImpl = vi.fn(async () => new Response(serialized, { headers: releaseHeaders() }));
+    await verifyProductionWorker({ baseUrl: BASE_URL, ...EXPECTED, locationIds: WARM_LOCATION_IDS, fetchImpl, logger: silentLogger() });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+
+  it.each(['matching-version 503', 'wrong-version 200', 'incomplete 200', 'transport failure'])('retries %s before accepting a ready production response', async (failure) => {
+    const healthy = healthResponse();
+    const body = await healthy.json();
+    if (failure === 'incomplete 200') body.locations[0].exactGenerationReady = false;
+    const headers = releaseHeaders();
+    if (failure === 'wrong-version 200') headers['X-FRANK-Worker-Version'] = 'old-version';
+    const first = new Response(JSON.stringify(body), { status: failure === 'matching-version 503' ? 503 : 200, headers });
+    const fetchImpl = vi.fn()
+      .mockImplementationOnce(async () => {
+        if (failure === 'transport failure') throw new Error('do not echo this response');
+        return first;
+      })
+      .mockImplementation(async () => healthResponse());
+    const sleepImpl = vi.fn(async () => {});
+    await verifyProductionWorker({ baseUrl: `${BASE_URL}/`, ...EXPECTED, locationIds: WARM_LOCATION_IDS, fetchImpl, sleepImpl, logger: silentLogger() });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl.mock.calls[0][0]).toBe(`${BASE_URL}/health`);
+    expect(fetchImpl.mock.calls[0][1].redirect).toBe('error');
+    expect(sleepImpl).toHaveBeenCalledExactlyOnceWith(6_000);
+  });
+
+  it('fails closed after the bounded propagation window when HTTP 503 carries the expected version', async () => {
+    const fetchImpl = vi.fn(async () => new Response('{}', { status: 503, headers: releaseHeaders() }));
+    const sleepImpl = vi.fn(async () => {});
+    await expect(verifyProductionWorker({ baseUrl: BASE_URL, ...EXPECTED, locationIds: WARM_LOCATION_IDS, fetchImpl, sleepImpl, logger: silentLogger() }))
+      .rejects.toThrow('did not confirm');
+    expect(fetchImpl).toHaveBeenCalledTimes(10);
+    expect(sleepImpl).toHaveBeenCalledTimes(9);
   });
 });

@@ -10,11 +10,6 @@ export interface DmiFeature {
   };
 }
 
-export interface DmiFeatureCollection {
-  type: 'FeatureCollection';
-  features: DmiFeature[];
-}
-
 // MET Norway Locationforecast 2.0 (the "complete" product). Only the fields
 // FRANK reads are typed here.
 interface MetPeriod {
@@ -280,7 +275,7 @@ export interface BlockMarine {
 }
 
 // Aggregate the hourly DMI marine series inside one block window: max wave,
-// min/max + centre-representative tide, average + min/max water temp. Returns
+// min/max + centre-representative tide, coldest + min/max water temp. Returns
 // undefined when no marine samples fall in the window (i.e. past the marine
 // horizon), which the callers use to stop extending blocks.
 export function aggregateBlockMarine(
@@ -341,9 +336,9 @@ export function aggregateBlockMarine(
 // the Worker and client build identical block rows.
 export function assembleBlockRow(block: MetBlock, marine: BlockMarine, isDay: boolean): HourlyData {
   const windSpeed = block.windSpeed ?? NO_READING;
-  // MET publishes no gust for its 6/12-hourly blocks. Substituting the
-  // sustained wind here made the UI print "gusts N max" for a gust nobody
-  // forecast — and understated it, since real gusts run well above sustained.
+  // Keep a published gust, including one on a transition to the outlook range.
+  // Later blocks usually omit it. Never substitute sustained wind for a
+  // missing gust: that would invent a reading the provider did not publish.
   const windGust = block.windGust ?? NO_READING;
   return {
     time: block.time,

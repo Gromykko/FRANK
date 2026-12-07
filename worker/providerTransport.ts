@@ -120,7 +120,7 @@ interface UpstreamAttemptRecord {
   elapsedMs: number;
   // Only the disposition is logged. It already distinguishes no-header from
   // malformed from honoured ('absent' | 'ignored-status' | 'ignored-invalid' |
-  // 'honored-wait' | 'honored-no-retry'), so the raw string and its parsed
+  // 'honored-wait' | 'honored-stop' | 'honored-no-retry'), so the raw string and its parsed
   // seconds were three always-null columns on every upstream attempt. DMI has
   // never sent the header (12/12 429s, 2026-08-24); if the disposition ever
   // stops reading 'absent', put them back.

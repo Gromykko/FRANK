@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import locationData from '../../src/config/locations.json';
-import { CURRENT_RELEASE } from '../../src/features/forecast/releaseContract';
+import { AUDITED_PREVIOUS_FORECAST_GENERATIONS, CURRENT_RELEASE } from '../../src/features/forecast/releaseContract';
 import type { ReleaseMetadata } from '../../src/features/forecast/releaseContract';
 import { parseReleasePolicy } from '../../scripts/load-release-contract.mjs';
 import {
@@ -65,19 +65,23 @@ describe('forecast model release guard', () => {
     expect(parseReleasePolicy(source)).toMatchObject({
       supportedApiSchemaVersions: [2],
       retiredApiSchemaVersions: [1],
-      // The retained rollback generation is model 59 on the same API schema,
+      // The retained rollback generation is on the same API schema,
       // so it is not a prior-API compatibility promise.
       auditedPriorApiReleases: [],
     });
 
+    const previous = AUDITED_PREVIOUS_FORECAST_GENERATIONS[0];
+    const previousSource = `apiSchemaVersion: 2,\n    modelRevision: ${previous.modelRevision},`;
+    // Prove this mutation still targets the retained descriptor after a bump.
+    expect(source).toContain(previousSource);
     const unretiredPriorApi = source
       .replace(
         'RETIRED_FORECAST_API_SCHEMA_VERSIONS = [1]',
         'RETIRED_FORECAST_API_SCHEMA_VERSIONS = []',
       )
       .replace(
-        'apiSchemaVersion: 2,\n    modelRevision: 59,',
-        'apiSchemaVersion: 1,\n    modelRevision: 59,',
+        previousSource,
+        `apiSchemaVersion: 1,\n    modelRevision: ${previous.modelRevision},`,
       );
     expect(() => parseReleasePolicy(unretiredPriorApi))
       .toThrow('non-retired audited prior release descriptors');
@@ -111,7 +115,7 @@ describe('forecast model release guard', () => {
     })).rejects.toThrow('duplicates generation-owned policy');
   });
 
-  it('allows transport-only changes but rejects protected source wiring at model7', async () => {
+  it('allows transport-only changes but rejects protected source wiring at the current model', async () => {
     const mutatingReader = (target: string) => async (fileName: string) => {
       const source = await readFile(fileName, 'utf8');
       return fileName.replaceAll('\\', '/').endsWith(target)

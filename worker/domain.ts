@@ -1,4 +1,3 @@
-import type { ForecastLocation } from '../src/config/locationTypes';
 import type { ReleaseMetadata } from '../src/features/forecast/releaseContract';
 import type { MetBlock } from '../src/features/forecast/normalize';
 import type {
@@ -8,7 +7,6 @@ import type {
 } from '../src/features/forecast/types';
 import type { ExecutionPolicyInput } from './execution';
 
-export type WorkerLocation = ForecastLocation;
 export type MarineKind = 'water' | 'waves';
 
 export interface MarineRunRef {

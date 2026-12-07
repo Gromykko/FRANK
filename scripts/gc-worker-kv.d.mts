@@ -37,6 +37,16 @@ export type ExecFileImpl = (
 
 export function generationKeyPrefix(release: Readonly<ReleaseMetadata>): string;
 export function parseGenerationScopedKey(key: unknown): ParsedGenerationScopedKey | null;
+export function attestProductionWorkerRelease(options: {
+  baseUrl?: string;
+  expectedRelease: Readonly<ReleaseMetadata>;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}): Promise<ReleaseMetadata>;
+export function parseWorkerKvGcCliPolicy(argv: string[]): {
+  help: boolean;
+  apply: boolean;
+};
 export function planWorkerKvGc(options: {
   listedKeys: unknown;
   currentRelease: Readonly<ReleaseMetadata>;
@@ -52,6 +62,9 @@ export function deleteRemoteForecastKvKeys(keys: string[], options?: {
 export function gcWorkerKv(options?: {
   apply?: boolean;
   attestedActiveRelease?: Readonly<ReleaseMetadata>;
+  attestActiveReleaseImpl?: (
+    expectedRelease: Readonly<ReleaseMetadata>,
+  ) => Promise<Readonly<ReleaseMetadata>> | Readonly<ReleaseMetadata>;
   contract?: ForecastReleaseContract;
   listKeysImpl?: () => Promise<ListedKvKey[]>;
   deleteKeysImpl?: (keys: string[]) => Promise<void> | void;
@@ -60,3 +73,9 @@ export function gcWorkerKv(options?: {
   sleepImpl?: (delayMs: number) => Promise<void>;
   logger?: { info: (...values: unknown[]) => void };
 }): Promise<WorkerKvGcPlan & { applied: boolean }>;
+export function runWorkerKvGcCli(argv?: string[], adapters?: {
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+  loadContractImpl?: () => Promise<ForecastReleaseContract>;
+  gcImpl?: typeof gcWorkerKv;
+}): Promise<void>;

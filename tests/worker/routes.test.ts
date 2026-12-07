@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import worker, { CRON_HEARTBEAT_KEY } from '../../worker/index';
+import worker, { CRON_HEARTBEAT_KEY, tickOrder } from '../../worker/index';
 import locationData from '../../src/config/locations.json';
 import type { ForecastLocation } from '../../src/config/locationTypes';
 import { FORECAST_PAYLOAD_VERSION } from '../../src/features/forecast/types';
@@ -149,6 +149,7 @@ function cachedForecast(locationId = 'horsens'): ForecastData {
 function makeRuntime(options: {
   exact?: boolean;
   seed?: Record<string, unknown>;
+  failGet?: (key: string) => boolean;
   failPut?: (key: string) => boolean;
 } = {}) {
   const exact = options.exact ?? true;
@@ -169,6 +170,7 @@ function makeRuntime(options: {
     makeTestKvNamespace({
       get: async (key, type) => {
         gets.push(key);
+        if (options.failGet?.(key)) throw new Error(`Test KV read failure for ${key}`);
         const raw = store.get(key);
         if (raw == null) return null;
         return type === 'json' ? JSON.parse(raw) : raw;
@@ -256,7 +258,7 @@ function retainedMarineIngredient(
   return completeMarineEnvelope(location, kind, WARM_RETAINED_RUN);
 }
 
-function warmMetResponse(): Response {
+function warmMetResponse(lastModified = new Date(WARM_BUILD_NOW).toUTCString()): Response {
   return Response.json({
     properties: {
       timeseries: [{
@@ -280,18 +282,18 @@ function warmMetResponse(): Response {
   }, {
     headers: {
       Expires: new Date(WARM_BUILD_NOW + 60 * 60_000).toUTCString(),
-      'Last-Modified': new Date(WARM_BUILD_NOW).toUTCString(),
+      'Last-Modified': lastModified,
     },
   });
 }
 
-function installWarmProviderResponses(marineBusy = false) {
+function installWarmProviderResponses(marineBusy = false, lastModified?: string) {
   const calls: string[] = [];
   const providerFetch = vi.spyOn(globalThis, 'fetch').mockImplementation(
     async (input: RequestInfo | URL) => {
       const url = String(input);
       calls.push(url);
-      if (url.includes('api.met.no/')) return warmMetResponse();
+      if (url.includes('api.met.no/')) return warmMetResponse(lastModified);
       if (url.includes('feeds.meteoalarm.org/')) {
         return new Response('<feed></feed>', { status: 200 });
       }
@@ -1442,10 +1444,6 @@ async function readInitializingPayload(
           [CRON_HEARTBEAT_KEY]: previousHeartbeat,
           [DMI_RUN_MANIFEST_KEY]: warmManifest(location),
         },
-        // Keep the generation cold so the second request genuinely reaches
-        // providers and exercises the heartbeat throttle rather than the
-        // route's already-prepared early return.
-        failPut: (key) => key === assembledForecastKey(location),
       });
       const { calls, providerFetch } = installWarmProviderResponses();
       vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -1469,7 +1467,12 @@ async function readInitializingPayload(
       expect(heartbeat.locations[location.id]).toBe(attemptedAt);
       expect(heartbeat.lastTickAt).toBe(previousHeartbeat.lastTickAt);
       expect(runtime.puts.filter(({ key }) => key === CRON_HEARTBEAT_KEY)).toHaveLength(1);
-      expect(runtime.store.has(assembledForecastKey(location))).toBe(false);
+      expect(runtime.store.has(assembledForecastKey(location))).toBe(true);
+
+      // Keep the fixture generation cold so the second request genuinely
+      // reaches providers and exercises heartbeat throttling rather than the
+      // route's already-prepared early return.
+      runtime.store.delete(assembledForecastKey(location));
 
       // Model an equal-time scheduled failure becoming visible between two
       // warm attempts. The second contact does not outrank it, so it is not a
@@ -1494,6 +1497,132 @@ async function readInitializingPayload(
       expect(runtime.puts.filter(({ key }) => key === CRON_HEARTBEAT_KEY))
         .toHaveLength(heartbeatWritesAfterBuild);
       expect(JSON.parse(runtime.store.get(CRON_HEARTBEAT_KEY)!)).toEqual(equalFailureHeartbeat);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects a cold warm before publishing bytes the public reader would reject', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(WARM_BUILD_NOW);
+    const location = locationById('aarhus');
+    const runtime = makeRuntime({
+      exact: false,
+      seed: { [DMI_RUN_MANIFEST_KEY]: warmManifest(location) },
+    });
+    installWarmProviderResponses(false, 'not-a-date');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const response = await worker.fetch(
+      authorizedWarmRequest('/api/v2/forecast/aarhus?warm=1'),
+      runtime.env,
+      runtime.ctx,
+    );
+    await Promise.all(runtime.waits);
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get(RELEASE_HEADER.generationReady)).not.toBe('true');
+    expect(runtime.puts.some(({ key }) => key === assembledForecastKey(location))).toBe(false);
+    expect(runtime.store.has(initializationStateKey(location))).toBe(false);
+  });
+
+  it('keeps the readable snapshot when cron builds an invalid replacement', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(WARM_BUILD_NOW);
+    const location = tickOrder(WARM_BUILD_NOW)[0];
+    const key = assembledForecastKey(location);
+    const previous = cachedForecast(location.id);
+    const stamp = new Date(WARM_BUILD_NOW - 10 * 60_000).toISOString();
+    previous.sources.fetchedAt = stamp;
+    Object.assign(previous.sources.cacheHealth!, { lastAttemptAt: stamp, weatherExpires: stamp });
+    const runtime = makeRuntime({
+      exact: false,
+      seed: { [key]: previous, [DMI_RUN_MANIFEST_KEY]: warmManifest(location) },
+    });
+    const { calls } = installWarmProviderResponses(false, 'not-a-date');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await worker.scheduled({ scheduledTime: WARM_BUILD_NOW } as ScheduledController, runtime.env, runtime.ctx);
+
+    expect(calls.some((url) => url.includes('api.met.no/'))).toBe(true);
+    expect(runtime.store.get(key)).toBe(JSON.stringify(previous));
+    const response = await worker.fetch(request(`/api/v2/forecast/${location.id}`), runtime.env, runtime.ctx);
+    expect(response.status).toBe(200);
+  });
+
+  it('preserves heartbeat records on a failed merge read while still serving forecasts', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const now = WARM_BUILD_NOW + 86_400_000;
+    vi.setSystemTime(now);
+    const location = tickOrder(now)[0];
+    const previous = cachedForecast(location.id);
+    const stamp = new Date(now).toISOString();
+    previous.sources.fetchedAt = stamp;
+    previous.sources.cacheHealth!.lastAttemptAt = stamp;
+    const heartbeat = makeHeartbeat({
+      lastTickAt: new Date(now - 10 * 60_000).toISOString(),
+      locations: { horsens: stamp, vejle: stamp },
+      unreachable: { kolding: stamp, aarhus: stamp },
+    });
+    const runtime = makeRuntime({
+      exact: false,
+      seed: { [assembledForecastKey(location)]: previous, [CRON_HEARTBEAT_KEY]: heartbeat },
+      failGet: (key) => key === CRON_HEARTBEAT_KEY,
+    });
+    rejectProviderWork();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await worker.scheduled({ scheduledTime: now } as ScheduledController, runtime.env, runtime.ctx);
+
+    expect(runtime.gets).toContain(CRON_HEARTBEAT_KEY);
+    expect(runtime.puts.some(({ key }) => key === CRON_HEARTBEAT_KEY)).toBe(false);
+    expect(runtime.store.get(CRON_HEARTBEAT_KEY)).toBe(JSON.stringify(heartbeat));
+    const response = await worker.fetch(request(`/api/v2/forecast/${location.id}`), runtime.env, runtime.ctx);
+    expect(response.status).toBe(200);
+  });
+
+  it('fails candidate warming closed when the assembled forecast cannot be persisted', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(WARM_BUILD_NOW);
+      const location = locationById('aarhus');
+      const assembledKey = assembledForecastKey(location);
+      const runtime = makeRuntime({
+        exact: false,
+        seed: { [DMI_RUN_MANIFEST_KEY]: warmManifest(location) },
+        failPut: (key) => key === assembledKey,
+      });
+      const { providerFetch } = installWarmProviderResponses();
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const first = await worker.fetch(
+        authorizedWarmRequest('/api/v2/forecast/aarhus?warm=1'),
+        runtime.env,
+        runtime.ctx,
+      );
+      await Promise.all(runtime.waits);
+
+      expect(first.status).toBe(503);
+      expect(first.headers.get(RELEASE_HEADER.generationReady)).not.toBe('true');
+      expect(runtime.puts.some(({ key }) => key === assembledKey)).toBe(true);
+      expect(runtime.store.has(assembledKey)).toBe(false);
+
+      // A rejected write must not leave request- or isolate-local readiness
+      // that lets a later warm request pass without durable generation data.
+      const callsAfterFirst = providerFetch.mock.calls.length;
+      const second = await worker.fetch(
+        authorizedWarmRequest('/api/v2/forecast/aarhus?warm=1'),
+        runtime.env,
+        runtime.ctx,
+      );
+      await Promise.all(runtime.waits);
+
+      expect(second.status).toBe(503);
+      expect(second.headers.get(RELEASE_HEADER.generationReady)).not.toBe('true');
+      expect(providerFetch.mock.calls.length).toBeGreaterThan(callsAfterFirst);
+      expect(runtime.store.has(assembledKey)).toBe(false);
     } finally {
       vi.useRealTimers();
     }

@@ -3,17 +3,17 @@
   "semanticBoundary": "worker-generation-owned-v1",
   "release": {
     "apiSchemaVersion": 2,
-    "modelRevision": 60,
+    "modelRevision": 62,
     "assembledCacheSchema": 2,
     "marineCacheSchema": 3,
-    "dataGenerationId": "api2-model60",
+    "dataGenerationId": "api2-model62",
     "payloadVersion": 8
   },
   "semanticInputs": {
-    "src/features/forecast/normalize.ts": "5021f20b8172075c4384f8d9cafa5df3abbb059472f2d721019fd1564efca947",
+    "src/features/forecast/normalize.ts": "0040dda112dc3d559b59ffbfc1379d21c7035a07d62fd84bb3fd4771c8d9e0bc",
     "src/features/forecast/parseWarnings.ts": "c474daad735f11554f4a7fe7b847bad708348ec77dbf8da7f52efc595c38f522",
     "src/features/forecast/providerUrls.ts": "0c207f05a37fb239258970bbfcf1e49280d7bf74d3441bb84be224abde9a0367",
-    "src/features/forecast/releaseContract.ts": "79905b957032b1a79928524ebd3adec01b940487a8ca18f3c31782e57cd7e4ae",
+    "src/features/forecast/releaseContract.ts": "bbd462becef8d82867762a7274559f44eb2e7d9d4ce7190844c921d4a178205b",
     "src/features/forecast/sun.ts": "f69dacefb9f43709f63a11a01b66b2cda77b25d7e53bcda62cefae10fd0543e4",
     "src/features/forecast/temporalPolicy.ts": "110629496653a1956fcb33e64bcb42d70f7fb1f68879e59c954e7dd4271cc49c",
     "src/features/forecast/types.ts": "565e399cec43bf91bd279ae133ffb032696462d2f1d4db8ada35928261885e0f",
@@ -22,8 +22,8 @@
     "worker/forecastModel.ts": "352e42278158841fc803a78da250f16c13ae975519a38c4bcc1df7b1fcb4322a",
     "worker/generation.ts": "dec446ef85928787c413c81e3838e82d230bf0749ecd49f56fa2fda1b508a0d4",
     "worker/http.ts": "2d238414fae83fcaa6a027a260504e11a37b08c6ac172a8b95fca4dcadad9eae",
-    "worker/domain.ts": "439c91a3f4d673918b913e40d74ef3c9d5c7517b33377556129b104c7d7838d8",
-    "worker/index.ts": "da60ba222c7e562958b64639a9f4798aa3478d2987b19dde7de60ba418cd0594",
+    "worker/domain.ts": "723682d8138338c2a2ac1167d0db8f57c57f2ed36cc52f3526888aae8d855501",
+    "worker/index.ts": "2b2378c848c19185fb9a5bb5f08c247b7fdfbe46b5aa4ff6e037c0af2da93381",
     "worker/providerAvailability.ts": "52443e5c5b22fba55d05e10f708263e4fead3a0b7b9691f020611668582a3076",
     "worker/providers.ts": "e8737d2848e22e68dd84bab1e65f34c736da48a078e10c39e234edcfbb111bc0",
     "worker/validation.ts": "e871104c73e9df13cfeb8fbaf8e13d8861a5313bf9744f9a7de6db465a7e9dd4"

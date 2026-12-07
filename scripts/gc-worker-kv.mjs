@@ -17,6 +17,17 @@ export const FRANK_GENERATION_KEY_ROOT = 'frank:forecast-release:';
 export const MAX_BULK_DELETE_KEYS = 10_000;
 const DEFAULT_VERIFICATION_ATTEMPTS = 5;
 const DEFAULT_VERIFICATION_DELAY_MS = 2_000;
+const PRODUCTION_HEALTH_TIMEOUT_MS = 5_000;
+const MAX_HEALTH_BODY_BYTES = 64 * 1024;
+
+const RELEASE_HEADERS = Object.freeze({
+  apiSchemaVersion: 'X-FRANK-API-Schema',
+  modelRevision: 'X-FRANK-Model-Revision',
+  dataGenerationId: 'X-FRANK-Data-Generation',
+  payloadVersion: 'X-FRANK-Payload-Version',
+  assembledCacheSchema: 'X-FRANK-Assembled-Cache-Schema',
+  marineCacheSchema: 'X-FRANK-Marine-Cache-Schema',
+});
 
 const GENERATION_KEY = /^frank:forecast-release:api:v([1-9][0-9]*):model:v([1-9][0-9]*):generation:([^:]+):payload:v([1-9][0-9]*):assembled-cache:v([1-9][0-9]*):marine-cache:v([1-9][0-9]*):(.+)$/;
 const GENERATION_ID = /^[A-Za-z0-9._:-]+$/;
@@ -39,6 +50,131 @@ function validRelease(value) {
 
 function sameRelease(left, right) {
   return generationKeyPrefix(left) === generationKeyPrefix(right);
+}
+
+function productionWorkerOrigin(value) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error('KV GC apply requires FRANK_WORKER_BASE_URL.');
+  }
+  let url;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    throw new Error('FRANK_WORKER_BASE_URL is not a valid URL.');
+  }
+  if (url.protocol !== 'https:'
+    || url.username
+    || url.password
+    || url.port
+    || url.pathname !== '/'
+    || url.search
+    || url.hash
+    || !/^frank-forecast\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/i.test(url.hostname)) {
+    throw new Error('FRANK_WORKER_BASE_URL must be the root production frank-forecast workers.dev URL.');
+  }
+  return url.origin;
+}
+
+function releaseFromHeaders(headers) {
+  const values = {};
+  for (const [field, header] of Object.entries(RELEASE_HEADERS)) {
+    const raw = headers.get(header);
+    if (raw === null || raw.trim() === '') {
+      throw new Error(`Production health response is missing ${header}.`);
+    }
+    values[field] = field === 'dataGenerationId'
+      ? raw.trim()
+      : /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : Number.NaN;
+  }
+  if (!validRelease(values)) {
+    throw new Error('Production health release headers are invalid.');
+  }
+  return values;
+}
+
+async function boundedJson(response) {
+  const contentLength = response.headers.get('Content-Length');
+  if (contentLength !== null
+    && (!/^\d+$/.test(contentLength.trim()) || Number(contentLength) > MAX_HEALTH_BODY_BYTES)) {
+    throw new Error('Production health response body is invalid or too large.');
+  }
+  if (!response.body) throw new Error('Production health response has no body.');
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let byteLength = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      byteLength += value.byteLength;
+      if (byteLength > MAX_HEALTH_BODY_BYTES) {
+        await reader.cancel();
+        throw new Error('Production health response body is too large.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(byteLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new Error('Production health response body is not valid JSON.');
+  }
+}
+
+export async function attestProductionWorkerRelease({
+  baseUrl,
+  expectedRelease,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = PRODUCTION_HEALTH_TIMEOUT_MS,
+} = {}) {
+  if (!validRelease(expectedRelease)) {
+    throw new Error('Expected local release metadata is invalid.');
+  }
+  if (typeof fetchImpl !== 'function'
+    || !Number.isSafeInteger(timeoutMs)
+    || timeoutMs <= 0) {
+    throw new Error('Production release attestation runtime is invalid.');
+  }
+  const origin = productionWorkerOrigin(baseUrl);
+  let response;
+  try {
+    response = await fetchImpl(`${origin}/health`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    throw new Error('Could not attest the production Worker release.');
+  }
+  // Health may truthfully be 503 during a provider/storage incident. Release
+  // identity is still present and is the only fact this destructive gate needs.
+  if (response.status !== 200 && response.status !== 503) {
+    throw new Error(`Production health attestation returned unexpected HTTP ${response.status}.`);
+  }
+  const body = await boundedJson(response);
+  const bodyRelease = body?.release?.target;
+  if (!validRelease(bodyRelease)) {
+    throw new Error('Production health response has invalid release metadata.');
+  }
+  const headerRelease = releaseFromHeaders(response.headers);
+  if (!sameRelease(bodyRelease, headerRelease)) {
+    throw new Error('Production health body and release headers disagree.');
+  }
+  if (!sameRelease(bodyRelease, expectedRelease)) {
+    throw new Error('Production is not serving the local forecast release; refusing KV cleanup.');
+  }
+  return bodyRelease;
 }
 
 function sleep(delayMs) {
@@ -293,6 +429,7 @@ function sameStringArray(left, right) {
 export async function gcWorkerKv({
   apply = false,
   attestedActiveRelease,
+  attestActiveReleaseImpl,
   contract,
   listKeysImpl = listRemoteForecastKvKeys,
   deleteKeysImpl = deleteRemoteForecastKvKeys,
@@ -306,19 +443,31 @@ export async function gcWorkerKv({
     throw new Error('KV GC verification retry policy is invalid.');
   }
   if (typeof sleepImpl !== 'function') throw new Error('KV GC verification sleeper is invalid.');
+  if (attestActiveReleaseImpl !== undefined && typeof attestActiveReleaseImpl !== 'function') {
+    throw new Error('KV GC release attestation adapter is invalid.');
+  }
+  if (attestedActiveRelease !== undefined && attestActiveReleaseImpl !== undefined) {
+    throw new Error('KV GC accepts either a captured release or an attestation adapter, not both.');
+  }
   const resolvedContract = contract ?? await loadReleaseContract();
   const policy = {
     currentRelease: resolvedContract.release,
     auditedPreviousReleases: resolvedContract.auditedPreviousReleases,
     retiredApiSchemaVersions: resolvedContract.retiredApiSchemaVersions ?? [],
   };
-  if (apply) {
+  const attestActiveRelease = async () => {
+    const activeRelease = attestActiveReleaseImpl
+      ? await attestActiveReleaseImpl(policy.currentRelease)
+      : attestedActiveRelease;
     requireAttestedActiveRelease(
-      attestedActiveRelease,
+      activeRelease,
       policy.currentRelease,
       policy.auditedPreviousReleases,
       policy.retiredApiSchemaVersions,
     );
+  };
+  if (apply) {
+    await attestActiveRelease();
   }
   const firstPlan = planWorkerKvGc({
     listedKeys: await listKeysImpl(),
@@ -336,8 +485,8 @@ export async function gcWorkerKv({
   }
 
   // Re-list immediately before mutation. The production workflow serializes
-  // releases, but this second plan also prevents a local/manual race from
-  // deleting against a stale view of the namespace.
+  // its own releases; outside it, this detects a deletion plan that changed
+  // between reads. It is not an atomic lock against an external/manual deploy.
   const confirmedPlan = planWorkerKvGc({
     listedKeys: await listKeysImpl(),
     ...policy,
@@ -347,6 +496,10 @@ export async function gcWorkerKv({
     throw new Error('KV keys changed while the cleanup plan was being confirmed; nothing was deleted.');
   }
 
+  // Re-attest immediately before mutation. This is still a sampled public
+  // request rather than an atomic Cloudflare deployment/KV transaction, but it
+  // closes the unbounded gap between an initial check and a slow key listing.
+  await attestActiveRelease();
   await deleteKeysImpl(confirmedPlan.deleteKeys);
   let verificationPlan;
   for (let attempt = 1; attempt <= verificationAttempts; attempt += 1) {
@@ -369,35 +522,67 @@ export async function gcWorkerKv({
   return { ...confirmedPlan, applied: true };
 }
 
-function cliApplyPolicy(argv) {
+export function parseWorkerKvGcCliPolicy(argv) {
+  if (!Array.isArray(argv) || argv.some((argument) => typeof argument !== 'string')) {
+    throw new Error('KV GC command-line arguments are invalid.');
+  }
+  const allowed = new Set(['--help', '--dry-run', '--apply']);
+  const unknown = argv.filter((argument) => !allowed.has(argument));
+  if (unknown.length > 0) {
+    throw new Error(`Unknown KV GC option: ${unknown.join(', ')}.`);
+  }
+  if (new Set(argv).size !== argv.length) {
+    throw new Error('KV GC options must not be repeated.');
+  }
   if (argv.includes('--help')) {
+    if (argv.length !== 1) throw new Error('--help cannot be combined with another KV GC option.');
     return { help: true, apply: false };
   }
-  const apply = !argv.includes('--dry-run');
+  if (argv.includes('--apply') && argv.includes('--dry-run')) {
+    throw new Error('--apply and --dry-run are mutually exclusive.');
+  }
   return {
     help: false,
-    apply,
+    // A destructive CLI must require explicit consent. No arguments and an
+    // explicit --dry-run both plan only; only --apply can delete remote keys.
+    apply: argv.includes('--apply'),
   };
 }
 
-async function runCli(argv = process.argv.slice(2)) {
-  const policy = cliApplyPolicy(argv);
+export async function runWorkerKvGcCli(
+  argv = process.argv.slice(2),
+  {
+    env = process.env,
+    fetchImpl = globalThis.fetch,
+    loadContractImpl = loadReleaseContract,
+    gcImpl = gcWorkerKv,
+  } = {},
+) {
+  const policy = parseWorkerKvGcCliPolicy(argv);
   if (policy.help) {
     process.stdout.write(
       'Usage: node scripts/gc-worker-kv.mjs [--dry-run|--apply]\n',
     );
     return;
   }
-  const contract = await loadReleaseContract();
-  await gcWorkerKv({
+  const contract = await loadContractImpl();
+  await gcImpl({
     apply: policy.apply,
-    attestedActiveRelease: contract.release,
     contract,
+    ...(policy.apply
+      ? {
+          attestActiveReleaseImpl: () => attestProductionWorkerRelease({
+            baseUrl: env.FRANK_WORKER_BASE_URL,
+            expectedRelease: contract.release,
+            fetchImpl,
+          }),
+        }
+      : {}),
   });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  runCli().catch((error) => {
+  runWorkerKvGcCli().catch((error) => {
     console.error(`[kv-gc] ${error instanceof Error ? error.message : 'Unexpected cleanup failure.'}`);
     process.exitCode = 1;
   });

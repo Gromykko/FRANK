@@ -271,18 +271,14 @@ async function fetchCronHeartbeat(
   env: Env,
   policyInput?: ExecutionPolicyInput,
 ): Promise<CronHeartbeat | null> {
-  try {
-    const raw = await awaitWithinDeadline(
-      () => env.FRANK_FORECAST_CACHE.get(CRON_HEARTBEAT_KEY, 'json'),
-      executionPolicy(policyInput),
-      'cron heartbeat read',
-    );
-    return isCronHeartbeat(raw) ? raw : null;
-  } catch {
-    // Liveness is a nice-to-have on the read path. Failing to prove the cron
-    // ran must never turn a servable forecast into an error.
-    return null;
-  }
+  // A failed merge read must reach the writer's catch. Treating it as an
+  // absent key would replace other locations' records with empty maps.
+  const raw = await awaitWithinDeadline(
+    () => env.FRANK_FORECAST_CACHE.get(CRON_HEARTBEAT_KEY, 'json'),
+    executionPolicy(policyInput),
+    'cron heartbeat read',
+  );
+  return isCronHeartbeat(raw) ? raw : null;
 }
 
 // The public forecast route reads this on every request, which would double the
@@ -302,7 +298,8 @@ async function readCronHeartbeat(
   if (heartbeatMemo && isHeartbeatMemoFresh(heartbeatMemo.at, nowMs)) {
     return heartbeatMemo.value;
   }
-  const value = await fetchCronHeartbeat(env, policyInput);
+  // Serving a prepared forecast can tolerate missing liveness evidence.
+  const value = await fetchCronHeartbeat(env, policyInput).catch(() => null);
   heartbeatMemo = { at: nowMs, value };
   return value;
 }
@@ -586,7 +583,7 @@ function isUsableCurrentForecastCache(
 
 function parseForecastCache(
   raw: string,
-  validator: (value: unknown) => value is ForecastData,
+  location: ForecastLocation,
 ): ForecastData | null {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -595,7 +592,7 @@ function parseForecastCache(
     // browser; otherwise a sound production payload containing one unavailable
     // measurement would be mistaken for a corrupt rollback cache.
     if (hasUsableForecastStructure(parsed)) reviveReadings(parsed);
-    return validator(parsed) ? parsed : null;
+    return isUsableCurrentForecastCache(parsed, location) ? parsed : null;
   } catch {
     return null;
   }
@@ -617,12 +614,7 @@ async function readCachedForecast(
     policy,
     `current forecast cache read for ${location.id}`,
   );
-  const parsed = raw
-    ? parseForecastCache(
-        raw,
-        (value): value is ForecastData => isUsableCurrentForecastCache(value, location),
-      )
-    : null;
+  const parsed = raw ? parseForecastCache(raw, location) : null;
   if (!parsed?.sources.cacheHealth) return parsed;
 
   const cacheHealth = parsed.sources.cacheHealth;
@@ -651,17 +643,23 @@ async function readCachedForecast(
 
 async function writeCachedForecast(
   env: Env,
-  location: ForecastCacheLocation,
+  location: ForecastLocation,
   data: ForecastData,
   category: Extract<KvWriteCategory, 'assembled-forecast' | 'failure-state'>,
   policyInput?: ExecutionPolicyInput,
 ): Promise<void> {
   const policy = executionPolicy(policyInput);
+  // Validate the exact bytes a later reader will revive before replacing
+  // the last readable snapshot or reporting a candidate ready.
+  const raw = JSON.stringify(data);
+  if (!parseForecastCache(raw, location)) {
+    throw new Error(`Refusing to publish an unreadable forecast for ${location.id}.`);
+  }
   await awaitWithinDeadline(
     () => putKvWithLog(
       env.FRANK_FORECAST_CACHE,
       cacheKey(location),
-      JSON.stringify(data),
+      raw,
       category,
       location.id,
     ),
@@ -1054,10 +1052,10 @@ async function _refreshForecastCache(
     if (canSkipProbe) {
       latestMarine = knownMarine;
     } else {
-      // A DMI 429 is provider-wide rather than specific to the fjord that
-      // received it. providerTransport opens an event-local circuit on the
-      // first refusal: the two already-parallel water/wave calls may finish,
-      // but retries and later marine stages fall back without calling DMI again.
+      // When a marine retry chain exhausts after receiving a 429,
+      // providerTransport opens an event-local circuit. Already-started calls
+      // may finish; subsequent marine attempts use the fallback path. One
+      // refusal alone does not open the circuit or prove a provider-wide outage.
       try {
         const probe = await fetchLatestMarineInstances(
           location,
@@ -1343,15 +1341,16 @@ async function _refreshForecastCache(
         ? { message: `Provider partly unavailable; using last good data for: ${fallbackNotes.join(', ')}.` }
         : {}),
     });
-    // Persisting is best-effort HERE and nowhere else. If this throws (an
-    // exhausted KV write budget is the realistic cause) the catch below would
-    // re-enter with a perfectly good freshly-built payload and turn it into a
-    // 'stale' verdict, then try to write THAT too and propagate. So the caller
-    // gets the real forecast either way; only the persistence is lost.
+    // Persistence is best-effort for ordinary refreshes: the refresh function
+    // can return its in-memory result when KV is temporarily unavailable. Candidate
+    // warming is different. Its 200 response is the promotion gate's proof that
+    // production can read this generation after promotion, so a candidate must
+    // fail closed when the assembled snapshot was not persisted.
     try {
       await writeCachedForecast(env, location, fresh, 'assembled-forecast', policy);
     } catch (writeError) {
       console.error(`Could not persist rebuilt forecast for ${location.id}:`, writeError);
+      if (options.reason === 'deployment-warm') throw writeError;
     }
     markCronContacted(fresh.sources.cacheHealth?.lastAttemptAt);
     return fresh;

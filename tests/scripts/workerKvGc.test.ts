@@ -6,12 +6,15 @@ import {
   FORECAST_KV_BINDING,
   FRANK_GENERATION_KEY_ROOT,
   MAX_BULK_DELETE_KEYS,
+  attestProductionWorkerRelease,
   deleteRemoteForecastKvKeys,
   gcWorkerKv,
   generationKeyPrefix,
   listRemoteForecastKvKeys,
   parseGenerationScopedKey,
+  parseWorkerKvGcCliPolicy,
   planWorkerKvGc,
+  runWorkerKvGcCli,
 } from '../../scripts/gc-worker-kv.mjs';
 
 const CURRENT = Object.freeze({
@@ -33,6 +36,14 @@ const OLD = Object.freeze({
   modelRevision: 6,
   dataGenerationId: 'api1-model6:legacy',
 });
+const RELEASE_AXES: Array<keyof ReleaseMetadata> = [
+  'apiSchemaVersion',
+  'modelRevision',
+  'dataGenerationId',
+  'payloadVersion',
+  'assembledCacheSchema',
+  'marineCacheSchema',
+];
 
 function key(
   release: Readonly<ReleaseMetadata> = CURRENT,
@@ -45,7 +56,210 @@ function listed(...names: string[]) {
   return names.map((name) => ({ name }));
 }
 
+function attestationResponse(
+  bodyRelease: Readonly<ReleaseMetadata> = CURRENT,
+  headerRelease: Readonly<ReleaseMetadata> = bodyRelease,
+  status = 200,
+) {
+  return Response.json({
+    ok: status === 200,
+    release: { target: bodyRelease },
+  }, {
+    status,
+    headers: {
+      'X-FRANK-API-Schema': String(headerRelease.apiSchemaVersion),
+      'X-FRANK-Model-Revision': String(headerRelease.modelRevision),
+      'X-FRANK-Data-Generation': headerRelease.dataGenerationId,
+      'X-FRANK-Payload-Version': String(headerRelease.payloadVersion),
+      'X-FRANK-Assembled-Cache-Schema': String(headerRelease.assembledCacheSchema),
+      'X-FRANK-Marine-Cache-Schema': String(headerRelease.marineCacheSchema),
+    },
+  });
+}
+
 describe('Worker KV generation garbage collection', () => {
+  it('makes command-line deletion explicit and rejects unknown or conflicting options', () => {
+    expect(parseWorkerKvGcCliPolicy([])).toEqual({ help: false, apply: false });
+    expect(parseWorkerKvGcCliPolicy(['--dry-run'])).toEqual({ help: false, apply: false });
+    expect(parseWorkerKvGcCliPolicy(['--apply'])).toEqual({ help: false, apply: true });
+    expect(() => parseWorkerKvGcCliPolicy(['--typo'])).toThrow('Unknown KV GC option');
+    expect(() => parseWorkerKvGcCliPolicy(['--apply', '--dry-run'])).toThrow('mutually exclusive');
+    expect(() => parseWorkerKvGcCliPolicy(['--apply', '--apply'])).toThrow('must not be repeated');
+  });
+
+  it('attests all release axes from matching production health body and headers', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(attestationResponse(CURRENT, CURRENT, 503));
+
+    await expect(attestProductionWorkerRelease({
+      baseUrl: 'https://frank-forecast.example-account.workers.dev/',
+      expectedRelease: CURRENT,
+      fetchImpl,
+      timeoutMs: 100,
+    })).resolves.toEqual(CURRENT);
+
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(fetchImpl.mock.calls[0][0]).toBe(
+      'https://frank-forecast.example-account.workers.dev/health',
+    );
+    expect(fetchImpl.mock.calls[0][1]).toMatchObject({
+      method: 'GET',
+      redirect: 'error',
+      headers: { Accept: 'application/json' },
+    });
+  });
+
+  it('rejects untrusted health origins and any release disagreement', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(attestationResponse(CURRENT, PREVIOUS));
+    await expect(attestProductionWorkerRelease({
+      baseUrl: 'https://frank-forecast.example-account.workers.dev',
+      expectedRelease: CURRENT,
+      fetchImpl,
+    })).rejects.toThrow('body and release headers disagree');
+
+    fetchImpl.mockResolvedValue(attestationResponse(PREVIOUS, PREVIOUS));
+    await expect(attestProductionWorkerRelease({
+      baseUrl: 'https://frank-forecast.example-account.workers.dev',
+      expectedRelease: CURRENT,
+      fetchImpl,
+    })).rejects.toThrow('not serving the local forecast release');
+
+    await expect(attestProductionWorkerRelease({
+      baseUrl: 'https://deadbeef-frank-forecast.example-account.workers.dev',
+      expectedRelease: CURRENT,
+      fetchImpl,
+    })).rejects.toThrow('root production frank-forecast workers.dev URL');
+  });
+
+  it.each(RELEASE_AXES)('rejects a body/header disagreement on %s', async (axis) => {
+    const changed = {
+      ...CURRENT,
+      [axis]: axis === 'dataGenerationId'
+        ? `${CURRENT.dataGenerationId}-other`
+        : Number(CURRENT[axis]) + 1,
+    };
+    await expect(attestProductionWorkerRelease({
+      baseUrl: 'https://frank-forecast.example-account.workers.dev',
+      expectedRelease: CURRENT,
+      fetchImpl: vi.fn().mockResolvedValue(attestationResponse(CURRENT, changed)),
+    })).rejects.toThrow('body and release headers disagree');
+  });
+
+  it.each([
+    'http://frank-forecast.example-account.workers.dev',
+    'https://user:password@frank-forecast.example-account.workers.dev',
+    'https://frank-forecast.example-account.workers.dev/status',
+    'https://frank-forecast.example-account.workers.dev?candidate=1',
+    'https://deadbeef-frank-forecast.example-account.workers.dev',
+  ])('rejects non-production health origin %s', async (baseUrl) => {
+    await expect(attestProductionWorkerRelease({
+      baseUrl,
+      expectedRelease: CURRENT,
+      fetchImpl: vi.fn(),
+    })).rejects.toThrow('root production frank-forecast workers.dev URL');
+  });
+
+  it('fails closed on missing headers, oversized bodies, malformed JSON, and fetch failure', async () => {
+    await expect(attestProductionWorkerRelease({
+      expectedRelease: CURRENT,
+      fetchImpl: vi.fn(),
+    })).rejects.toThrow('requires FRANK_WORKER_BASE_URL');
+
+    const missingHeader = attestationResponse();
+    missingHeader.headers.delete('X-FRANK-Marine-Cache-Schema');
+    await expect(attestProductionWorkerRelease({
+      baseUrl: 'https://frank-forecast.example-account.workers.dev',
+      expectedRelease: CURRENT,
+      fetchImpl: vi.fn().mockResolvedValue(missingHeader),
+    })).rejects.toThrow('missing X-FRANK-Marine-Cache-Schema');
+
+    const declaredOversized = attestationResponse();
+    declaredOversized.headers.set('Content-Length', String(64 * 1024 + 1));
+    await expect(attestProductionWorkerRelease({
+      baseUrl: 'https://frank-forecast.example-account.workers.dev',
+      expectedRelease: CURRENT,
+      fetchImpl: vi.fn().mockResolvedValue(declaredOversized),
+    })).rejects.toThrow('invalid or too large');
+
+    const releaseHeaders = new Headers(attestationResponse().headers);
+    releaseHeaders.delete('Content-Length');
+    await expect(attestProductionWorkerRelease({
+      baseUrl: 'https://frank-forecast.example-account.workers.dev',
+      expectedRelease: CURRENT,
+      fetchImpl: vi.fn().mockResolvedValue(new Response('x'.repeat(64 * 1024 + 1), {
+        status: 200,
+        headers: releaseHeaders,
+      })),
+    })).rejects.toThrow('body is too large');
+
+    await expect(attestProductionWorkerRelease({
+      baseUrl: 'https://frank-forecast.example-account.workers.dev',
+      expectedRelease: CURRENT,
+      fetchImpl: vi.fn().mockResolvedValue(new Response('{', {
+        status: 200,
+        headers: releaseHeaders,
+      })),
+    })).rejects.toThrow('not valid JSON');
+
+    await expect(attestProductionWorkerRelease({
+      baseUrl: 'https://frank-forecast.example-account.workers.dev',
+      expectedRelease: CURRENT,
+      fetchImpl: vi.fn().mockRejectedValue(new Error('network detail')),
+    })).rejects.toThrow('Could not attest');
+  });
+
+  it('keeps the CLI dry by default and wires live attestation only for explicit apply', async () => {
+    const gcImpl = vi.fn().mockResolvedValue({ applied: false });
+    const loadContractImpl = vi.fn().mockResolvedValue({
+      release: CURRENT,
+      auditedPreviousReleases: [PREVIOUS],
+    });
+    const fetchImpl = vi.fn();
+
+    await runWorkerKvGcCli([], {
+      env: {}, fetchImpl, loadContractImpl, gcImpl,
+    });
+    expect(gcImpl).toHaveBeenLastCalledWith(expect.objectContaining({
+      apply: false,
+      contract: expect.objectContaining({ release: CURRENT }),
+    }));
+    expect(gcImpl.mock.calls[0][0]).not.toHaveProperty('attestActiveReleaseImpl');
+
+    await runWorkerKvGcCli(['--apply'], {
+      env: { FRANK_WORKER_BASE_URL: 'https://frank-forecast.example-account.workers.dev' },
+      fetchImpl,
+      loadContractImpl,
+      gcImpl,
+    });
+    expect(gcImpl).toHaveBeenLastCalledWith(expect.objectContaining({
+      apply: true,
+      attestActiveReleaseImpl: expect.any(Function),
+    }));
+    fetchImpl.mockResolvedValue(attestationResponse());
+    const applyOptions = gcImpl.mock.calls[1][0];
+    await expect(applyOptions.attestActiveReleaseImpl()).resolves.toEqual(CURRENT);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://frank-forecast.example-account.workers.dev/health',
+      expect.objectContaining({ redirect: 'error' }),
+    );
+  });
+
+  it('makes the best-effort deploy cleanup explicitly apply after production verification', async () => {
+    const workflow = await readFile('.github/workflows/deploy.yml', 'utf8');
+    const cleanupStart = workflow.indexOf('- name: Clean stale KV generations (best effort)');
+    const verificationStart = workflow.indexOf(
+      '- name: Verify production took the promoted version',
+    );
+    const pagesStart = workflow.indexOf('  deploy_pages:');
+    const cleanupStep = workflow.slice(cleanupStart, pagesStart);
+
+    expect(verificationStart).toBeGreaterThanOrEqual(0);
+    expect(cleanupStart).toBeGreaterThan(verificationStart);
+    expect(pagesStart).toBeGreaterThan(cleanupStart);
+    expect(cleanupStep).toContain('run: npm run worker:gc-kv -- --apply');
+    expect(cleanupStep).toContain('FRANK_WORKER_BASE_URL: ${{ vars.FRANK_WORKER_BASE_URL }}');
+    expect(cleanupStep).toContain('continue-on-error: true');
+  });
+
   it('parses only canonical FRANK generation-scoped keys', () => {
     expect(parseGenerationScopedKey(key(OLD))).toMatchObject({
       prefix: generationKeyPrefix(OLD),
@@ -218,6 +432,29 @@ describe('Worker KV generation garbage collection', () => {
     })).resolves.toMatchObject({ applied: true, deleteKeys: [key(OLD)] });
     expect(deleteKeysImpl).toHaveBeenCalledWith([key(OLD)]);
     expect(listKeysImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it('re-attests after confirmation and aborts before deletion if production changed', async () => {
+    const listKeysImpl = vi.fn()
+      .mockResolvedValueOnce(listed(key(CURRENT), key(OLD)))
+      .mockResolvedValueOnce(listed(key(CURRENT), key(OLD)));
+    const deleteKeysImpl = vi.fn();
+    const attestActiveReleaseImpl = vi.fn()
+      .mockResolvedValueOnce(CURRENT)
+      .mockResolvedValueOnce(OLD);
+
+    await expect(gcWorkerKv({
+      apply: true,
+      attestActiveReleaseImpl,
+      contract: { release: CURRENT, auditedPreviousReleases: [PREVIOUS] },
+      listKeysImpl,
+      deleteKeysImpl,
+      logger: { info: vi.fn() },
+    })).rejects.toThrow('outside the current/N-1 retention policy');
+
+    expect(attestActiveReleaseImpl).toHaveBeenCalledTimes(2);
+    expect(listKeysImpl).toHaveBeenCalledTimes(2);
+    expect(deleteKeysImpl).not.toHaveBeenCalled();
   });
 
   it('aborts before mutation when the namespace changes during confirmation', async () => {
