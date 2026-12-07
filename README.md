@@ -62,7 +62,7 @@ Browser / Installed PWA
 * **Zero-Upstream Public Traffic**: Visitors only read pre-built snapshots from the Worker and KV. Browser requests never trigger MET, DMI, or MeteoAlarm calls.
 * **Rotating Ingestion Cron**: A Cloudflare cron wakes every minute (`* * * * *`) and refreshes one rotating location. Every location is reached once per 5 minutes while each Free-plan invocation still processes only one city.
 * **Write-Aware Storage Optimization**: Timestamp-only forecast rewrites are suppressed, provider ingredients are reused where possible, and the shared heartbeat is throttled to protect the daily KV write allowance.
-* **Resilient Multi-Tier Fallbacks**: If DMI or MET experiences a temporary rate limit or outage, FRANK automatically falls back to held previous simulations and retained raw ingredients, keeping forecasts live with clear degradation indicators.
+* **Resilient Multi-Tier Fallbacks**: If DMI or MET experiences a temporary rate limit or outage, FRANK can keep serving the last complete assembled forecast or rebuild from validated retained ingredients, with explicit degradation indicators.
 * **Client-Side Safety Engine**: Risk assessment calculations (wind, gusts, waves, daylight, water temperature, and optional wind-sector caps) run 100% locally in the paddler's browser against their own chosen safety profile. Water level remains visible for planning context but does not change the safety verdict or filter launch windows.
 
 ### Safety profiles and condition language
@@ -120,10 +120,11 @@ local Great Lakes numbers are not copied here. Direction-specific sector caps
 continue to use sustained wind only because their fetch/chop rationale does not
 apply to a momentary gust.
 
-MET does not publish gusts in its longer-range 6- or 12-hour outlook blocks.
-FRANK says so in the period explanation and judges those blocks only from the
-readings they contain. Those coarser launch windows are labelled **Outlook**
-and remain planning hints, not exact hourly recommendations.
+MET's longer-range 6- or 12-hour blocks do not consistently carry a gust
+reading. FRANK uses one when the block actually contains it; otherwise it shows
+that gusts were not forecast and does not synthesize a value from sustained
+wind. Those coarser launch windows are labelled **Outlook** and remain planning
+hints, not exact hourly recommendations.
 
 The planner keeps its green list strict: every endpoint must remain below the
 automatic check points and pass the other enabled rules. Amber periods remain
@@ -149,7 +150,7 @@ planned route all matter.
 
 Production is continuously validated and deployed via [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml):
 
-- **Automated Validation**: Every commit runs full typechecking, linting (`oxlint`), 500+ Vitest unit/integration tests, Miniflare Cloudflare Worker runtime tests, model contract verification, and 28 Playwright cross-browser/PWA end-to-end tests.
+- **Automated Validation**: Every pull request, `main` push, and manual workflow run executes typechecking, linting (`oxlint`), the complete Vitest unit/contract suite, Workerd/KV runtime tests, model-contract verification, and the configured Playwright desktop/mobile/PWA projects.
 - **Ordered Candidate Deployment**: When merged to `main`, a zero-traffic Worker candidate is warmed through its version preview URL and promoted to 100% only after every configured location is ready. Pages is published only after promotion succeeds.
 - **1-Minute Cron Maintenance**: Scheduled edge crons rotate across the five forecast areas while maintaining shared raw provider ingredients (`frank:raw:...`) and immutable generation forecasts (`frank:forecast-release:...`).
 
@@ -162,18 +163,26 @@ guardrails are:
 | Metric | Free allowance | FRANK guardrail / baseline |
 |---|---:|---|
 | **Worker requests** | 100,000 / day | 1,440 cron ticks/day plus public API and health/status requests |
-| **CPU** | 10 ms / Free invocation | One rotating location per cron tick; verify real deployed CPU analytics before adding locations or heavier parsing |
+| **CPU** | 10 ms / Free HTTP or Cron invocation | One rotating location per cron tick; network waiting is excluded, but parsing and JavaScript execution are not |
+| **Memory** | 128 MB / isolate | FRANK requests coordinate slices rather than full DMI grids; response-body size is not separately capped in code, so memory remains an operational limit to monitor |
 | **KV reads** | 100,000 / day | Variable with visitors and ingestion. Public JSON is `no-store`, so there is no claimed zero-cost CDN-read layer |
 | **KV writes** | 1,000 / day | Normal-day estimate: about 240 throttled heartbeat writes + 0 expected anomaly/recovery writes + about 540 forecast/raw writes + about 8 shared DMI run-manifest writes = about 788/day, leaving about 212 writes of nominal headroom |
-| **External subrequests** | 50 / invocation | One event-wide counter stops before 46; a DMI 429 opens a same-event circuit |
+| **External subrequests** | 50 / invocation | One event-wide counter stops before 46; an exhausted verified-DMI-429 retry chain can open a same-event marine circuit |
+
+Those write figures are planning estimates, not a measured daily guarantee.
+The [December 7 telemetry audit](docs/audits/2026-12-07-production-telemetry.md)
+observed 713 successful writes over its fixed 24-hour window, including 12
+manifest writes. A rolling measurement is not the account's remaining UTC-day
+quota, and deployment warming or repeated state changes can increase the total.
 
 The heartbeat is read every tick and normal successful writes are sampled once
 every six scheduled ticks. A city with a recorded success and no newer failure
 may use the app-wide `lastTickAt`, keeping its displayed check time within about
 six minutes without increasing the normal 240-write heartbeat budget. A budget
-skip, retry-backoff, or failed refresh writes the first transition to a distinct
-city anomaly immediately; an unchanged repeat follows the same six-tick
-throttle. The first later success also writes immediately so the failure cannot
+skip is recorded as a distinct deferred outcome, while a retry-backoff that
+starts no provider request leaves the city's contact history unchanged. A first
+actual failed-contact transition writes immediately; an unchanged repeat follows
+the same six-tick throttle. The first later success also writes immediately so the failure cannot
 remain visible for a full sparse sampling cycle. On a normal day both extra
 transition counts are expected to be zero. One anomalous tick followed by
 recovery would make the planning total about 790. A schema rollout can also spend
@@ -246,11 +255,14 @@ Do not regenerate `package-lock.json` casually across operating systems. CI depe
 
 ### Invocation telemetry
 
-Stored invocation records appear in **Cloudflare dashboard → Workers & Pages →
-frank-forecast → Observability → Logs**. For cron investigations, check **CPU
+Stored invocation records appear under the `frank-forecast` Worker's
+**Observability → Logs** area in the Cloudflare dashboard (top-level product
+labels can change). For cron investigations, check **CPU
 time**, **wall time**, and **outcome**. On the Workers Free plan, Cloudflare
-retains Workers Logs for **3 days**; see the official [Workers Logs pricing and
-retention table](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#pricing).
+retains logs for **7 days**, with **0.5 GB/day** of shared observability ingestion.
+This replaced the earlier event-count allowance on 1 December 2026; see
+[Cloudflare Observability pricing](https://developers.cloudflare.com/observability/pricing/).
+If the daily allowance is exhausted, new ingestion stops until 00:00 UTC.
 `wrangler tail` is a real-time stream only and stores nothing, so it cannot
 provide history after an unattended cron overrun.
 
@@ -260,7 +272,7 @@ To measure actual KV writes, open the Worker's **Observability → Overview**
 Query Builder, select **Count**, filter `event` equal to `kv_write`, and group by
 `category` (optionally also by `locationId` for per-city categories). These are
 console logs only; collecting them performs no KV, D1, or other storage write.
-Workers Free retains the logs for about **3 days**, so this is a sampling
+Workers Free retains the logs for **7 days**, so this is a sampling
 exercise rather than a permanent dashboard. Use an uninterrupted **24–48 hour**
 window for a representative read that includes MET reissues and at least one
 DMI model run. See Cloudflare's [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/)
@@ -275,15 +287,32 @@ variable `FRANK_WORKER_BASE_URL`, set to the canonical root production URL
 the exact candidate hostname from that trusted value before sending the warm
 token.
 
+The warm job installs the locked dependencies with `npm ci`, then passes
+`CANDIDATE_VERSION_ID` from the upload job to `scripts/warm-worker.mjs`. This is
+an output of that deployment, not another repository setting. Each warm response
+must be HTTP 200 from that version, carry the checked-in release identity, and
+confirm the requested location and its current configuration are ready. A bare
+200 or an HTML response cannot pass the gate.
+
+After promotion and trigger synchronization, `scripts/worker-readiness.mjs`
+checks the production `/health` endpoint. It requires HTTP 200, the promoted
+version and release, and exact-generation readiness for every configured
+location before Pages can publish. It makes at most ten checks, six seconds
+apart, with a five-second timeout per request. Both scripts cap successful JSON
+responses at 2 MiB; this bounds deployment verification, not the public API's
+payload format. A larger response fails the gate and needs investigation.
+
 Preview URLs need one Worker-level bootstrap. Manually dispatch the `CI / CD`
 workflow from `main` before relying on normal push deployments, and use another
-manual dispatch if previews are later disabled. A manual dispatch continues
-through the complete candidate deployment after the bootstrap. Only
-`workflow_dispatch` runs `wrangler triggers deploy`; normal pushes do not.
-Cloudflare documents that command as applying
+manual dispatch if previews are later disabled. A manual dispatch runs the
+pre-upload bootstrap and then continues through the complete candidate
+deployment. Every successful promotion, including a normal push release, runs
+`wrangler triggers deploy` again **after** promotion so the live route and cron
+settings match `wrangler.jsonc`. Cloudflare documents that command as applying
 [routes, domains, and Cron Triggers](https://developers.cloudflare.com/workers/wrangler/commands/workers/#triggers-deploy)
-when using version uploads. The manual bootstrap therefore also reapplies the
-unchanged configured cron. There is no separate `deploy-worker.yml` or
+when using version uploads. Running it before promotion on normal pushes would
+mutate Worker-level production settings while the old version still serves;
+the workflow deliberately avoids that ordering. There is no separate `deploy-worker.yml` or
 `FRANK_AUTO_RELEASE_ENABLED` gate.
 
 A visual dislike should normally be reverted with a new commit through `main`.
@@ -295,12 +324,12 @@ KV, or browser storage, so cross-host incident recovery remains manual.
 Release identities live in [`src/features/forecast/releaseContract.ts`](src/features/forecast/releaseContract.ts). They are intentionally independent:
 
 - API schema: the browser/Worker wire contract.
-- Model revision and data-generation id: the meaning of forecast calculations and provenance.
+- Model revision and data-generation id: the meaning of the Worker-prepared forecast and provenance.
 - Cache schemas: internal KV envelope formats.
 - Payload stamp: the baseline payload representation.
 - Location config revision: provider-facing inputs for one location.
 
-`npm run release:check-contract` fails closed when protected forecast semantics or provider-facing location inputs changed without the required revision. Only after reviewing an intentional model change should `npm run release:record-model` update the audited baseline.
+`npm run release:check-contract` fails closed when a protected Worker forecast input or provider-facing location input changed without the required revision. The exact file boundary lives in `scripts/forecast-model-contract.mjs`; client-only safety and presentation files are not automatically model changes. Only after reviewing an intentional model change should `npm run release:record-model` update the audited baseline.
 
 ## Repository map
 
