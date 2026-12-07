@@ -56,4 +56,11 @@ describe('WeatherCharts wind thresholds', () => {
     expect(source).toContain("...(waveLimitsOn ? [{ value: waveCautionAt, label: t('wave check {0}'");
     expect(source).toContain("...(tempLimitsOn");
   });
+
+  it('keeps chart reveal scrolling behind the reduced-motion preference', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/components/WeatherCharts.tsx'), 'utf8');
+
+    expect(source).toContain('behavior: preferredScrollBehavior()');
+    expect(source).not.toContain("behavior: 'smooth'");
+  });
 });

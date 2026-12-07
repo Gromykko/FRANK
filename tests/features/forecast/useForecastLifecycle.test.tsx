@@ -339,6 +339,48 @@ describe('useForecast startup lifecycle', () => {
     expect(latest?.checkState).toBe('succeeded');
   });
 
+  it('keeps initialization recovery alive through multiple offline polls while hidden', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime('2026-08-20T10:15:00.000Z');
+    let online = true;
+    vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online);
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const ready = forecast();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(initializingResponse(60))
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () => structuredClone(ready),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await act(async () => {
+      root.render(<Harness />);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(latest?.checkState).toBe('initializing');
+    online = false;
+    await act(async () => {
+      // The initial retry and two later polls all find the phone offline.
+      await vi.advanceTimersByTimeAsync(180_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    online = true;
+    await act(async () => {
+      // A hidden tab ignores this event; the live timer must recover it.
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(59_999);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(latest?.initialization).toBeNull();
+    expect(latest?.checkState).toBe('succeeded');
+  });
+
   it('allows a manual initialization check without sending duplicate rapid requests', async () => {
     vi.useFakeTimers();
     vi.setSystemTime('2026-08-20T10:15:00.000Z');

@@ -42,7 +42,11 @@ export default function SafetyManualModal({ settings, onClose }: SafetyManualMod
     contentRef.current?.focus({ preventScroll: true });
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
       // aria-modal promises the page behind is inert; keep Tab inside
       if (e.key === 'Tab' && contentRef.current) {
         const focusables = contentRef.current.querySelectorAll<HTMLElement>(
@@ -53,7 +57,10 @@ export default function SafetyManualModal({ settings, onClose }: SafetyManualMod
         const last = focusables[focusables.length - 1];
         const active = document.activeElement;
         const inside = contentRef.current.contains(active);
-        if (e.shiftKey && (active === first || !inside)) {
+        // Initial focus sits on the dialog container so screen readers begin at
+        // the title. Shift+Tab from there must wrap to the final control rather
+        // than escaping to the page behind the modal.
+        if (e.shiftKey && (active === contentRef.current || active === first || !inside)) {
           e.preventDefault();
           last.focus();
         } else if (!e.shiftKey && (active === last || !inside)) {
@@ -62,10 +69,11 @@ export default function SafetyManualModal({ settings, onClose }: SafetyManualMod
         }
       }
     };
-    document.addEventListener('keydown', onKeyDown);
+    // Let the modal claim Escape before background document listeners run.
+    document.addEventListener('keydown', onKeyDown, true);
 
     return () => {
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
       document.body.style.overflow = previousOverflow;
       previouslyFocused?.focus?.();
     };
@@ -135,7 +143,7 @@ export default function SafetyManualModal({ settings, onClose }: SafetyManualMod
               {' '}{t('These documents describe training and assessment conditions, not guaranteed safe conditions. Local wind sectors, gusts, temperature, weather, daylight, route, equipment, and club rules may all require a stricter decision.')}
             </p>
             <p className="manual-note">
-              {t("The automatic 80% check point is FRANK's own headroom rule, not a threshold published by DKF or IPP.")}
+              {t("For wind, gusts, waves, and optional wind sectors, the automatic 80% check point is FRANK's own headroom rule. DKF and IPP do not publish that threshold.")}
             </p>
           </div>
 
@@ -192,10 +200,10 @@ export default function SafetyManualModal({ settings, onClose }: SafetyManualMod
 
           <div>
             <h3 className="manual-h">{t('1. How rules combine')}</h3>
-            <p className="manual-p">{t('FRANK checks every enabled rule for each hour. The')} <strong>{t('most restrictive result')}</strong> {t('becomes the overall rating. A rule can raise the result (Within limits → Check before launch → Not recommended), but it cannot lower a result set by another rule:')}</p>
+            <p className="manual-p">{t('FRANK checks every enabled rule for each forecast hour or outlook block. The')} <strong>{t('most restrictive result')}</strong> {t('becomes the rating for that period. A rule can raise the result (Within limits → Check before launch → Not recommended), but it cannot lower a result set by another rule:')}</p>
             <ul className="manual-list spaced">
-              <li>{t('If any rule says Not recommended, the whole hour is Not recommended, even if every other reading is within its limit.')}</li>
-              <li>{t('A rule that only asks for a check, such as the daylight rule, cannot make an hour Not recommended by itself.')}</li>
+              <li>{t('If any rule says Not recommended, the whole period is Not recommended, even if every other reading is within its limit.')}</li>
+              <li>{t('A rule that only asks for a check, such as the daylight rule, cannot make a period Not recommended by itself.')}</li>
               <li>{t('FRANK lists each separate problem it finds. If the general and local-sector limits flag the same mean wind, only the controlling wind explanation is shown.')}</li>
             </ul>
           </div>
@@ -209,7 +217,7 @@ export default function SafetyManualModal({ settings, onClose }: SafetyManualMod
               <li><strong>{t('Not recommended:')}</strong> {t('Mean wind is above {0} m/s, or an enabled gust check is above its maximum.', settings.windLimit.toFixed(1))}</li>
             </ul>
             <p className="manual-note">
-              {t('When mean wind and gusts both reach their check point, FRANK shows only the mean-wind explanation — the two say the same thing. A gust explanation on its own means the gusts are high relative to the mean wind, which is exactly what this check is for.')}
+              {t('FRANK hides the gust explanation when the mean-wind result is equally or more restrictive. If gusts produce the stricter result, their explanation stays. A gust explanation on its own means mean wind stayed below its check point while gusts reached theirs.')}
             </p>
             <p className="manual-note">
               {t("For example, a mean-wind maximum of {0} m/s gives a derived gust maximum of {1} m/s. The factor is FRANK's rule of thumb.", settings.windLimit.toFixed(1), (settings.windLimit * GUST_FACTOR).toFixed(1))}
@@ -226,7 +234,7 @@ export default function SafetyManualModal({ settings, onClose }: SafetyManualMod
               <a href={SAFETY_GUIDANCE_SOURCES.nwsKayakWindHazards} target="_blank" rel="noreferrer">US National Weather Service</a>{' '}
               {t("also treats gusts as relevant in an official kayak forecast. FRANK does not copy that forecast's local Great Lakes thresholds. If you turn gust checking off, the forecast still shows gusts, but they do not affect the verdict.")}
             </p>
-            <p className="manual-note">{t('MET does not publish gusts for the longer-range 6- or 12-hour outlook blocks. When that happens, FRANK says the gust is unavailable and judges the outlook only from the readings the block contains.')}</p>
+            <p className="manual-note">{t('Gusts are usually unavailable in the longer-range 6- or 12-hour outlook blocks. When absent, FRANK says the gust is unavailable and judges the outlook only from the readings the block contains.')}</p>
           </div>
 
           <div>
@@ -350,9 +358,9 @@ export default function SafetyManualModal({ settings, onClose }: SafetyManualMod
               <li><strong>{t('Minimum duration:')}</strong> {t('runs shorter than your Min Duration setting are not shown.')}</li>
               <li><strong>{t('Check before launch periods:')}</strong> {t('these stay amber in the full forecast so you can inspect the reason, but they are not promoted into the green launch-window list.')}</li>
               <li><strong>{t('Day boundaries:')}</strong> {t('a continuous hourly window can cross local midnight. The calendar draws its pieces on the matching days, and the list names the end day when needed.')}</li>
-              <li><strong>{t('Longer range:')}</strong> {t('beyond the hourly forecast, coarser outlook blocks (6 hours, occasionally 12) form windows from the readings available in each block. Gusts are not published there. These windows are marked "Outlook"; treat them as planning hints, not commitments.')}</li>
+              <li><strong>{t('Longer range:')}</strong> {t('beyond the hourly forecast, coarser outlook blocks (6 hours, occasionally 12) form windows from the readings available in each block. Gusts are usually unavailable in these blocks; when absent, FRANK uses the other readings. These windows are marked "Outlook"; treat them as planning hints, not commitments.')}</li>
             </ul>
-            <p className="manual-note">{t('When no window qualifies, FRANK says how many continuous stretches came close so you can find them on the timeline. It does not list them as windows.')}</p>
+            <p className="manual-note">{t('When no window qualifies but near-limit stretches exist, FRANK says how many continuous stretches came close so you can find them on the timeline. It does not list them as windows.')}</p>
           </div>
 
           <button

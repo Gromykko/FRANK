@@ -23,8 +23,8 @@ describe('SafetyManualModal profile evidence', () => {
     expect(host.textContent).toContain('Medium · IPP 3: maximum mean wind 8.0 m/s; maximum significant waves 1.00 m.');
     expect(host.textContent).toContain('Pro · IPP 4: maximum mean wind 10.0 m/s; maximum significant waves 2.00 m.');
     expect(host.textContent).toContain('DKF did not publish them as safety limits');
-    expect(host.textContent).toContain("The automatic 80% check point is FRANK's own headroom rule, not a threshold published by DKF or IPP.");
-    expect(host.textContent?.match(/not a threshold published by DKF or IPP/g)).toHaveLength(1);
+    expect(host.textContent).toContain("For wind, gusts, waves, and optional wind sectors, the automatic 80% check point is FRANK's own headroom rule. DKF and IPP do not publish that threshold.");
+    expect(host.textContent?.match(/DKF and IPP do not publish that threshold/g)).toHaveLength(1);
     expect(host.textContent).toContain('mean height of the highest third of waves');
     expect(host.textContent).toContain('Wave height is below 0.80 m.');
     expect(host.textContent).toContain('Wave height is from 0.80 through 1.00 m.');
@@ -35,8 +35,9 @@ describe('SafetyManualModal profile evidence', () => {
     expect(host.textContent).toContain('Mean wind is below 6.4 m/s, and any enabled gust check is below its own check point.');
     expect(host.textContent).toContain('Mean wind is from 6.4 through 8.0 m/s, or an enabled gust check is from its own check point through its maximum.');
     expect(host.textContent).toContain('Mean wind is above 8.0 m/s, or an enabled gust check is above its maximum.');
-    expect(host.textContent).toContain('When mean wind and gusts both reach their check point, FRANK shows only the mean-wind explanation');
-    expect(host.textContent).toContain('A gust explanation on its own means the gusts are high relative to the mean wind');
+    expect(host.textContent).toContain('FRANK hides the gust explanation when the mean-wind result is equally or more restrictive');
+    expect(host.textContent).toContain('If gusts produce the stricter result, their explanation stays');
+    expect(host.textContent).toContain('A gust explanation on its own means mean wind stayed below its check point while gusts reached theirs');
     expect(host.textContent).toContain('derived gust maximum of 1.6 times the mean-wind maximum');
     expect(host.textContent).toContain('mean-wind maximum of 8.0 m/s gives a derived gust maximum of 12.8 m/s');
     expect(host.textContent).toContain("The factor is FRANK's rule of thumb.");
@@ -44,7 +45,7 @@ describe('SafetyManualModal profile evidence', () => {
     expect(host.textContent).toContain('the limit does not move with the weather it is meant to judge');
     expect(host.textContent).toContain('A gust is shown only as a number');
     expect(host.textContent).toContain('If you turn gust checking off, the forecast still shows gusts, but they do not affect the verdict.');
-    expect(host.textContent).toContain('MET does not publish gusts for the longer-range 6- or 12-hour outlook blocks.');
+    expect(host.textContent).toContain('Gusts are usually unavailable in the longer-range 6- or 12-hour outlook blocks.');
     expect(host.textContent).toContain('These limits are optional and off by default');
     expect(host.textContent).toContain('FRANK estimated these broad area bearings and starting limits');
     expect(host.textContent).toContain('They are not club-published rules or a survey of every shoreline');
@@ -113,7 +114,7 @@ describe('SafetyManualModal profile evidence', () => {
     expect(host.textContent).toContain('A launch window is an unbroken green run that stays below every automatic check point');
     expect(host.textContent).toContain('Periods rated Check before launch remain visible in the forecast, but are not listed as launch windows');
     expect(host.textContent).toContain('they are not promoted into the green launch-window list');
-    expect(host.textContent).toContain('When no window qualifies, FRANK says how many continuous stretches came close so you can find them on the timeline. It does not list them as windows.');
+    expect(host.textContent).toContain('When no window qualifies but near-limit stretches exist, FRANK says how many continuous stretches came close so you can find them on the timeline. It does not list them as windows.');
     expect(host.textContent).not.toContain('Wind-against-Water-Level');
     expect(host.textContent).not.toContain('wind-against-water clash');
     expect(host.textContent).not.toContain('detect rising or falling water');

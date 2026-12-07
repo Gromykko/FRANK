@@ -51,7 +51,7 @@ describe('SafetyLimitsPanel terminology', () => {
       expect(host.textContent).toContain('Check from 0.80 m · Not recommended above 1.00 m');
       expect(host.textContent).toContain('Check from 10.2 m/s · derived maximum 12.8 m/s (1.6× the wind maximum).');
       expect(host.querySelector('.settings-headroom-note')?.textContent)
-        .toBe("Each check point sits at 80% of the maximum you set. It is FRANK's own headroom rule — open the manual above for the detail.");
+        .toBe("Wind and wave checks begin at 80% of the maximum you set. This is FRANK's own headroom rule. Water temperature uses the two boundaries below.");
       expect(host.querySelector('.settings-headroom-note')?.nextElementSibling?.classList.contains('limit-cards'))
         .toBe(true);
       const liveAnnouncements = [...host.querySelectorAll('[aria-live="polite"]')]

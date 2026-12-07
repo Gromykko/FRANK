@@ -568,11 +568,18 @@ export function useSettings() {
     const onStorage = (event: StorageEvent) => {
       if (event.newValue === null) return;
       if (event.storageArea && event.storageArea !== window.localStorage) return;
+      const { key } = event;
+      if (key !== SETTINGS_STORAGE_KEY && key !== CUSTOM_SETTINGS_STORAGE_KEY) return;
 
-      if (event.key === SETTINGS_STORAGE_KEY) {
+      // Delivery is asynchronous. A local save may already have merged this
+      // event's changes, or a later write or reset may have superseded them.
+      const currentRaw = readStorage(key);
+      if (currentRaw === null) return;
+
+      if (key === SETTINGS_STORAGE_KEY) {
         let incoming: SafetySettings;
         try {
-          incoming = decodeStoredSettings(event.newValue).settings;
+          incoming = decodeStoredSettings(currentRaw).settings;
         } catch {
           // Another writer's corrupt/future record must not poison live safety
           // state or authorize this tab to replace bytes it cannot understand.
@@ -592,10 +599,10 @@ export function useSettings() {
         return;
       }
 
-      if (event.key === CUSTOM_SETTINGS_STORAGE_KEY) {
+      if (key === CUSTOM_SETTINGS_STORAGE_KEY) {
         let incoming: SafetySettings;
         try {
-          incoming = { ...decodeStoredSettings(event.newValue).settings, tripMode: 'custom' };
+          incoming = { ...decodeStoredSettings(currentRaw).settings, tripMode: 'custom' };
         } catch {
           return;
         }

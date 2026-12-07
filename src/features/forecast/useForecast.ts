@@ -367,7 +367,7 @@ export function useForecast(daylightOnly: boolean) {
     if (!initialization) return;
 
     const delayMs = Math.max(0, initialization.nextRetryAtMs - Date.now());
-    initializationRetryTimerRef.current = window.setTimeout(() => {
+    const retryWhenOnline = () => {
       initializationRetryTimerRef.current = null;
       // Going offline is an event, not a provider failure. Leave the due time
       // in the past so the online/focus listener below can retry immediately
@@ -383,15 +383,12 @@ export function useForecast(daylightOnly: boolean) {
       // The app then sits on the preparing screen until the user happens to
       // foreground it. Keep a slow poll alive so it recovers on its own.
       if (navigator.onLine === false) {
-        initializationRetryTimerRef.current = window.setTimeout(() => {
-          initializationRetryTimerRef.current = null;
-          if (navigator.onLine === false) return;
-          void refreshForecast(false);
-        }, OFFLINE_RETRY_POLL_MS);
+        initializationRetryTimerRef.current = window.setTimeout(retryWhenOnline, OFFLINE_RETRY_POLL_MS);
         return;
       }
       void refreshForecast(false);
-    }, delayMs);
+    };
+    initializationRetryTimerRef.current = window.setTimeout(retryWhenOnline, delayMs);
 
     return () => {
       if (initializationRetryTimerRef.current !== null) {

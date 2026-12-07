@@ -66,10 +66,34 @@ const formatDuration = (t: Translate, hours: number) => {
   return t(wholeHours === 1 ? '{0} hr {1} min' : '{0} hrs {1} min', wholeHours, minutes);
 };
 
-// Outlook endIndex names the final block start, so its required closing row is
-// one index beyond the ordinary inclusive slice.
+// Include the block containing the shown start and the first closing sample
+// at or after the shown end, without pulling in earlier nominal blocks.
 function rowsRepresentedByWindow(data: HourlyData[], slot: LaunchWindow): HourlyData[] {
-  return data.slice(slot.startIndex, slot.endIndex + (slot.lowConfidence ? 2 : 1));
+  const { start, end } = windowInterval(data, slot);
+  const first = indexAtTime(data, slot, start);
+  const lastAvailable = Math.min(data.length - 1, slot.endIndex + (slot.lowConfidence ? 1 : 0));
+  let last = first;
+  while (last < lastAvailable && Date.parse(data[last].time) < end) last++;
+  return data.slice(first, last + 1);
+}
+
+// Use one interval for every presentation and interaction of a window.
+function windowInterval(data: HourlyData[], slot: LaunchWindow): { start: number; end: number } {
+  const startRow = data[slot.startIndex];
+  const endRow = data[slot.endIndex];
+  return {
+    start: slot.daylightStartMs ?? slot.effectiveStartMs ?? Date.parse(startRow.time),
+    end: slot.daylightEndMs ?? (Date.parse(endRow.time) + (slot.lowConfidence ? (endRow.blockSpanHours ?? 1) * 3_600_000 : 0)),
+  };
+}
+
+function indexAtTime(data: HourlyData[], slot: LaunchWindow, time: number): number {
+  for (let i = slot.startIndex; i <= slot.endIndex; i++) {
+    const start = Date.parse(data[i].time);
+    const end = start + (data[i].blockSpanHours ?? 1) * 3_600_000;
+    if (time >= start && time < end) return i;
+  }
+  return slot.startIndex;
 }
 
 interface CalDay {
@@ -213,13 +237,7 @@ export default memo(function PaddlePlanner({ data, statuses, windows, warnings, 
       // instead painted every hourly window an hour too long: endIndex is the
       // window's CLOSING endpoint, so an 8-hour window covers 9 rows, and the
       // Gantt announced "9 h" beside a card reading "8 hrs".
-      const fromMs = slot.daylightStartMs
-        ?? slot.effectiveStartMs
-        ?? new Date(startRow.time).getTime();
-      const toMs = slot.daylightEndMs
-        ?? (slot.lowConfidence
-          ? new Date(endRow.time).getTime() + (endRow.blockSpanHours ?? 1) * 3_600_000
-          : new Date(endRow.time).getTime());
+      const { start: fromMs, end: toMs } = windowInterval(data, slot);
       if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs) continue;
 
       for (let ms = fromMs; ms < toMs;) {
@@ -239,7 +257,7 @@ export default memo(function PaddlePlanner({ data, statuses, windows, warnings, 
           run = {
             id: `${day.key}-${slot.startIndex}`,
             day,
-            firstIdx: slot.startIndex,
+            firstIdx: indexAtTime(data, slot, ms),
             startFrac: startHour,
             endFrac: startHour + segmentHours,
             startMs: ms,
@@ -272,7 +290,7 @@ export default memo(function PaddlePlanner({ data, statuses, windows, warnings, 
         r.compactLabel = formatDuration(t, hours);
         r.hours = hours;
         r.aria = r.lowConfidence
-          ? t('Outlook window, approximately {0}:00 to {1}:00', from, to)
+          ? t('Outlook window, approximately {0} to {1}', hasPartialHour ? from : `${from}:00`, hasPartialHour ? to : `${to}:00`)
           : t(
             hasPartialHour ? 'Launch window {0} to {1}, {2}' : 'Launch window {0}:00 to {1}:00, {2}',
             from,
@@ -416,10 +434,9 @@ export default memo(function PaddlePlanner({ data, statuses, windows, warnings, 
                   // Block runs can roll past midnight; when the real end lands
                   // on another day, the end label carries that day so
                   // "02:00–02:00" can't read as a zero-length window.
-                  const windowEndMs = slot.lowConfidence
-                    ? new Date(endHour.time).getTime() + (endHour.blockSpanHours ?? 6) * 3_600_000
-                    : new Date(endHour.time).getTime();
-                  const crossesMidnight = !isSameLocationDay(windowEndMs, startHour.time);
+                  const { start: windowStartMs, end: windowEndMs } = windowInterval(data, slot);
+                  const windowStartIndex = indexAtTime(data, slot, windowStartMs);
+                  const crossesMidnight = !isSameLocationDay(windowEndMs, windowStartMs);
                   const endLabel = crossesMidnight
                     ? `${formatDateLabel(new Date(windowEndMs).toISOString())} ${endHourLabel}`
                     : endHourLabel;
@@ -431,7 +448,7 @@ export default memo(function PaddlePlanner({ data, statuses, windows, warnings, 
                   const overlapEndMs = windowEndMs;
                   const slotWarning = warningsOverlapping(
                     warnings,
-                    slot.effectiveStartMs ?? new Date(startHour.time).getTime(),
+                    windowStartMs,
                     overlapEndMs
                   ).filter((w) => w.coverage !== 'excluded')[0];
 
@@ -482,7 +499,7 @@ export default memo(function PaddlePlanner({ data, statuses, windows, warnings, 
                     displayStart = formatTime(slot.effectiveStartMs);
                   }
 
-                  const shareText = t('{0}: {1} {2}–{3}. Wind {4} m/s, waves {5} m.', CURRENT_LOCATION.areaName, formatDateLabel(startHour.time), displayStart, displayEnd, windShare, waveShare);
+                  const shareText = t('{0}: {1} {2}–{3}. Wind {4} m/s, waves {5} m.', CURRENT_LOCATION.areaName, formatDateLabel(new Date(windowStartMs).toISOString()), displayStart, displayEnd, windShare, waveShare);
 
                   // daylightPartial needs no caveat line: the displayed times
                   // are already the daylight slice, and the "outlook" tag
@@ -495,10 +512,10 @@ export default memo(function PaddlePlanner({ data, statuses, windows, warnings, 
                         <button
                           type="button"
                           className={`tide-row ${slot.lowConfidence ? 'is-outlook' : ''}`}
-                          onClick={() => selectAndReveal(slot.startIndex)}
+                          onClick={() => selectAndReveal(windowStartIndex)}
                         >
                           <span className="tide-day-inline">
-                            {formatDateMedium(startHour.time)}
+                            {formatDateMedium(windowStartMs)}
                             {/* Tag rides the day line so the card stays short. */}
                             {slot.lowConfidence && (
                               <span className="tide-tag">{t('outlook')}</span>

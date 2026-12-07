@@ -96,7 +96,7 @@ describe('findLaunchWindows', () => {
       time: '2026-07-11T06:00:00Z',
       isLowConfidence: true,
       blockSpanHours: 6,
-      // MET does not publish gusts for these coarse blocks. That absence is
+      // This fixture has no gust forecast for its coarse blocks. That absence is
       // disclosed by the block explanation; the resulting window remains an
       // explicitly low-confidence hint rather than an exact hourly window.
       windGust: Number.NaN,
@@ -602,5 +602,37 @@ describe('findLaunchWindows with every limit disabled', () => {
     // and silence is the honest output.
     expect(findLaunchWindows(generateData(6), limitsOff, 0)).toHaveLength(0);
     expect(findLaunchWindows(generateData(6), baseSettings, 0).length).toBeGreaterThan(0);
+  });
+});
+
+describe('remaining outlook time', () => {
+  const at = (day: number, hour: number) => Date.UTC(2026, 11, day, hour);
+  const iso = (day: number, hour: number) => new Date(at(day, hour)).toISOString();
+  const rows = [12, 18, 24, 30, 36, 42].map((hour) => ({
+    ...baseData, time: iso(1, hour), isLowConfidence: true, blockSpanHours: 6,
+  }));
+  const sun = { sunrise: [iso(1, 8), iso(2, 8)], sunset: ['2026-12-01T15:40:00Z', iso(2, 15)] };
+
+  it('does not offer an already elapsed daylight slice', () => {
+    expect(findLaunchWindows(rows.slice(0, 2), baseSettings, 0, sun, at(1, 16))).toEqual([]);
+  });
+
+  it('clips unrestricted time to now and reapplies minimum duration', () => {
+    const settings = { ...baseSettings, daylightOnly: false };
+    const now = at(1, 16) + 30 * 60_000;
+    expect(findLaunchWindows(rows.slice(0, 2), settings, 0, sun, now)).toEqual([]);
+    expect(findLaunchWindows(rows.slice(0, 2), { ...settings, minDuration: 1 }, 0, sun, now)[0])
+      .toMatchObject({ effectiveStartMs: now, duration: 1.5 });
+  });
+
+  it('does not count a near-limit reading that is entirely before the remaining window', () => {
+    const nearThenSafe = rows.slice(0, 3).map((row, i) => ({ ...row, windSpeed: i === 0 ? 7 : 3 }));
+    expect(findNearLimitWindows(nearThenSafe, { ...baseSettings, daylightOnly: false }, 0, sun, at(1, 18))).toEqual([]);
+  });
+
+  it('keeps only whole daylight hours after now', () => {
+    const now = at(1, 12) + 30 * 60_000;
+    expect(findLaunchWindows(rows.slice(0, 2), { ...baseSettings, minDuration: 1 }, 0, sun, now)[0])
+      .toMatchObject({ daylightStartMs: at(1, 13), daylightEndMs: at(1, 15), duration: 2 });
   });
 });

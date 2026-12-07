@@ -66,8 +66,8 @@ export default function ConditionsSnapshot({
   // question nobody asked, in language ("90th percentile") no paddler should
   // have to decode - beside a wind column that already reports the real figure.
   const windText = `${formatReading(data.windSpeed, 1)} m/s`;
-  // MET publishes no gust for the longer-range blocks. Show the no-reading
-  // dash rather than repeating the sustained wind under a "gusts" label.
+  // Longer-range blocks usually omit gusts. Show any published gust, otherwise
+  // a no-reading dash rather than sustained wind under a "gusts" label.
   // Neither central nor p90 sustained wind is a gust or a within-period max.
   const blockGust = data.windGustMax ?? data.windGust;
   const gustValue = isBlock

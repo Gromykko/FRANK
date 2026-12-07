@@ -4,6 +4,50 @@ import StatusBar from '../../src/components/StatusBar';
 import { LanguageProvider } from '../../src/i18n';
 
 describe('StatusBar status presentation', () => {
+  it('uses the compact verdict on the first narrow-screen render', () => {
+    const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: vi.fn().mockReturnValue({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    });
+
+    try {
+      const html = renderToStaticMarkup(
+        <LanguageProvider>
+          <StatusBar
+            rating="safe"
+            phrase="A much longer personality line"
+            srTitle="Good to go"
+            srSubtitle="Enjoy your trip"
+            location="Horsens"
+            sourceLabel="Updated"
+            cacheDetail=""
+            cacheClass="fresh"
+            cacheAriaLabel="Fresh forecast."
+            cacheAnnouncement="Fresh forecast."
+            refreshing={false}
+            onRefresh={vi.fn()}
+            themeMode="light"
+            themeTitle="Switch to dark theme"
+            onToggleTheme={vi.fn()}
+          />
+        </LanguageProvider>,
+      );
+
+      const document = new DOMParser().parseFromString(html, 'text/html');
+      const displayText = document.querySelector('.frank-display-text');
+      expect(displayText?.classList.contains('is-verdict')).toBe(true);
+      expect(displayText?.textContent).toBe('Good to go');
+    } finally {
+      if (originalMatchMedia) Object.defineProperty(window, 'matchMedia', originalMatchMedia);
+      else Reflect.deleteProperty(window, 'matchMedia');
+    }
+  });
+
   it('keeps exact visible detail in the label and a stable sentence in the live region', () => {
     const html = renderToStaticMarkup(
       <LanguageProvider>

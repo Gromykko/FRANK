@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import TimelineBar from '../../src/components/TimelineBar';
 import type { HourlyData } from '../../src/features/forecast/types';
+import { LanguageProvider } from '../../src/i18n';
 
 const outlookBlock: HourlyData = {
   time: '2026-10-04T00:00:00Z',
@@ -66,9 +67,34 @@ describe('outlook period semantics', () => {
     expect(visualRows.every((row) => row.getAttribute('aria-hidden') === 'true')).toBe(true);
     expect(container.querySelector('.timeline-overlay-grid')?.getAttribute('role')).toBe('listbox');
     expect(container.querySelector('.timeline-overlay-grid')?.hasAttribute('aria-hidden')).toBe(false);
-    expect(container.querySelector('.timeline-overlay-cell')?.getAttribute('aria-label'))
-      .toContain('Level -5 to +5 cm');
+    const cellLabel = container.querySelector('.timeline-overlay-cell')?.getAttribute('aria-label') ?? '';
+    expect(cellLabel).toContain('Level -5 to +5 cm');
+    expect(cellLabel).toContain('Gusts not forecast');
+    expect(cellLabel).toContain('Clear sky, Wind from 180° S');
+    expect(cellLabel).not.toMatch(/Gusts\s+[–-]\s*m\/s/);
     expect(container.querySelector('.meteogram-row[title="Water level (cm)"]')).not.toBeNull();
+  });
+
+  it('announces localized weather and wind origin, including missing readings', () => {
+    const container = document.createElement('div');
+    container.innerHTML = renderToStaticMarkup(
+      <LanguageProvider>
+        <TimelineBar
+          data={[
+            { ...outlookBlock, isLowConfidence: false, blockSpanHours: undefined, symbolCode: 'fog', windDirection: 90 },
+            { ...outlookBlock, time: '2026-10-04T06:00:00Z', symbolCode: 'future_symbol', windDirection: Number.NaN },
+          ]}
+          statuses={['caution', 'caution']}
+          selectedIndex={0}
+          onSelectIndex={vi.fn()}
+          startIndex={0}
+        />
+      </LanguageProvider>,
+    );
+
+    const [hour, outlook] = container.querySelectorAll('[role="option"]');
+    expect(hour.getAttribute('aria-label')).toContain('Tåge, Vind fra 90° Ø');
+    expect(outlook.getAttribute('aria-label')).toContain('Ukendt vejr, Vindretning ukendt');
   });
 
   // The note lives behind a "?" now: it held 19% of a phone screen permanently
@@ -83,8 +109,8 @@ describe('outlook period semantics', () => {
       await act(async () => {
         root.render(
           <TimelineBar
-            data={[outlookBlock]}
-            statuses={['safe']}
+            data={[{ ...outlookBlock, windGust: 5.2 }, { ...outlookBlock, time: '2026-10-04T06:00:00Z', blockSpanHours: 12 }]}
+            statuses={['safe', 'safe']}
             selectedIndex={0}
             onSelectIndex={vi.fn()}
             startIndex={0}
@@ -95,8 +121,12 @@ describe('outlook period semantics', () => {
       const toggle = host.querySelector('.outlook-note-toggle')!;
       // Short enough to survive uppercase section-label tracking at 320px;
       // the accessible name still carries the full intent.
-      expect(toggle.textContent).toContain('6-hour blocks');
-      expect(toggle.getAttribute('aria-label')).toBe('How to read the 6-hour blocks');
+      expect(toggle.textContent).toContain('Outlook blocks');
+      expect(toggle.getAttribute('aria-label')).toBe('How to read the outlook blocks');
+      expect(host.querySelectorAll('.timeline-overlay-cell')[0]?.getAttribute('aria-label')).toContain('Gusts 5.2 m/s');
+      // Copenhagen is UTC+2 on this date: 06–18 UTC must display 08–20.
+      // Use an independent expected value, not the component's formatter.
+      expect(host.querySelectorAll('.timeline-overlay-cell')[1]?.getAttribute('aria-label')).toContain('08–20');
       expect(host.querySelector('#timeline-outlook-info')).toBeNull();
 
       await act(async () => {
@@ -104,6 +134,8 @@ describe('outlook period semantics', () => {
       });
 
       const note = host.querySelector('#timeline-outlook-info')?.textContent ?? '';
+      expect(note).toContain('Columns show 6-hour blocks, or occasionally 12-hour blocks.');
+      expect(note).toContain('Gusts are usually unavailable in these blocks; when present, they are shown.');
       expect(note).toContain('Wind and air temperature show the forecast at the start of the block.');
       expect(note).toContain('Water level: above mean');
       expect(note).toContain('green within limits');

@@ -59,9 +59,8 @@ export function formatReading(value: number | undefined, decimals: number): stri
 // steals from centring, which made the meteogram's Level row the only one
 // pressed flat against its 44px cell. "+26" is three.
 //
-// Metres stay the unit everywhere a value is COMPARED (the planner's ±0.1 m
-// window), so this is a display-boundary
-// conversion only. Rounding happens after scaling, so ±0.004 m reads as "+0"
+// Water level stays in metres in the forecast payload. This formatter converts
+// it to centimetres for display only. Rounding happens after scaling, so ±0.004 m reads as "+0"
 // rather than being nudged to a whole centimetre it never was.
 export function formatLevelCm(metres: number | undefined): string {
   if (!Number.isFinite(metres)) return NO_READING_TEXT;

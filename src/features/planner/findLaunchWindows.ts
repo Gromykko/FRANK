@@ -65,11 +65,11 @@ function isContiguous(previous: HourlyData, current: HourlyData): boolean {
 // samples: both endpoints of every hour interval must qualify.
 //
 // Two ranges are searched: exact hourly windows within MET's hourly range, and
-// block-level hints across the longer-range MET period blocks. MET does not
-// publish gusts there, so those blocks are judged from their available readings
-// and say so in the verdict explanation. An outlook interval still needs a
+// block-level hints across the longer-range MET period blocks. Gusts are usually
+// unavailable there, so those blocks are judged from their available readings;
+// an available gust still participates in the check. An outlook interval needs a
 // qualifying closing sample as well as a matching start, and is flagged
-// `lowConfidence` because the period data is coarser and one selected input is absent.
+// `lowConfidence` because the period data is coarser and gusts may be absent.
 type WindowSearch = 'safe' | 'near-limit';
 
 interface WindowGroups {
@@ -147,9 +147,9 @@ function findWindows(
   };
 
   for (let i = 0; i < hourlyEnd; i++) {
-    // A gap in the series breaks the run for the same reason a new day does:
-    // the hours either side are not one continuous stretch on the water.
-    // Midnight is a presentation boundary, not a break in a qualifying run.
+    // A gap in the series breaks the run because the hours either side do not
+    // cover one continuous stretch. Midnight is a presentation boundary, not a
+    // break in a qualifying run.
     // PaddlePlanner segments the one window into calendar-day bars; only a
     // real timestamp gap ends the recommendation.
     const breaksContinuity = i > 0 && !isContiguous(data[i - 1], data[i]);
@@ -171,13 +171,13 @@ function findWindows(
   let blockStart: number | null = null;
   const addBlockSlot = (start: number, end: number) => {
     // `end` is the final qualifying interval; its closing endpoint is end + 1.
-    if (search === 'near-limit' && !rangeHasNearLimit(start, end + 1)) return;
-    const spanHours = data
-      .slice(start, end + 1)
-      .reduce((sum, hour) => sum + (hour.blockSpanHours ?? 0), 0);
-    // Same bar the hourly windows clear: a block run shorter than the user's
-    // minimum duration is not a usable window.
-    if (spanHours < settings.minDuration) return;
+    const nominalStartMs = Date.parse(data[start].time);
+    const endMs = Date.parse(data[end].time) + (data[end].blockSpanHours ?? 0) * HOUR_MS;
+    if (!Number.isFinite(nominalStartMs) || !Number.isFinite(endMs)) return;
+    const effectiveStartMs = Number.isFinite(nowMs) ? Math.max(nominalStartMs, nowMs as number) : nominalStartMs;
+    if (effectiveStartMs >= endMs) return;
+    const remainingHours = (endMs - effectiveStartMs) / HOUR_MS;
+    if (remainingHours < settings.minDuration) return;
 
     // The whole-period matrix honestly marks a partial block Caution. The
     // planner deliberately defers only that daylight rule while assessing the
@@ -189,8 +189,9 @@ function findWindows(
       // unknowable — so it cannot be offered. Previously it was offered anyway,
       // which meant a night block could be recommended.
       if (!sun) return;
-      const startMs = new Date(data[start].time).getTime();
-      const endMs = new Date(data[end].time).getTime() + (data[end].blockSpanHours ?? 0) * HOUR_MS;
+      // Daylight assessment works on whole-hour boundaries. Never include a
+      // partially elapsed hour when finding the remaining daylight slice.
+      const startMs = Math.ceil(effectiveStartMs / HOUR_MS) * HOUR_MS;
       daylight = assessBlockDaylight(startMs, endMs, sun);
       if (daylight.status === 'unknown' || daylight.status === 'none') return;
       // The user's minimum applies to the hours they can actually paddle, not
@@ -199,15 +200,24 @@ function findWindows(
       if (daylight.sliceHours < settings.minDuration) return;
     }
 
-    const partialDaylight = daylight?.status === 'partial' ? daylight : null;
+    const shownStartMs = daylight?.sliceStartMs ?? effectiveStartMs;
+    let remainingStart = start;
+    while (remainingStart < end && Date.parse(data[remainingStart + 1].time) <= shownStartMs) remainingStart++;
+    const shownEndMs = daylight?.sliceEndMs ?? endMs;
+    let remainingEnd = remainingStart;
+    while (remainingEnd < end + 1 && Date.parse(data[remainingEnd].time) < shownEndMs) remainingEnd++;
+    if (search === 'near-limit' && !rangeHasNearLimit(remainingStart, remainingEnd)) return;
+
+    const partialDaylight = daylight && (daylight.status === 'partial' || daylight.sliceStartMs !== effectiveStartMs || daylight.sliceEndMs !== endMs) ? daylight : null;
     blockSlots.push({
       startIndex: start,
       endIndex: end,
       // The paddleable number, not the nominal span.
-      duration: daylight ? daylight.sliceHours : spanHours,
+      duration: daylight ? daylight.sliceHours : remainingHours,
       lowConfidence: true,
+      ...(effectiveStartMs > nominalStartMs ? { effectiveStartMs } : {}),
       ...(search === 'near-limit' ? { kind: 'near-limit' as const } : {}),
-      ...(search === 'near-limit' ? { reviewIndex: firstNearLimitIndex(start, end + 1) } : {}),
+      ...(search === 'near-limit' ? { reviewIndex: firstNearLimitIndex(remainingStart, remainingEnd) } : {}),
       ...(partialDaylight
         ? {
             daylightPartial: true,

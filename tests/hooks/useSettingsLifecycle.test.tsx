@@ -449,6 +449,33 @@ describe('useSettings persistence lifecycle', () => {
     });
   });
 
+  it('keeps the merged wind cap live when older tab notifications arrive after the save', async () => {
+    const initial = customSettings({ windLimit: 5.5, daylightOnly: true });
+    const keys = [SETTINGS_STORAGE_KEY, CUSTOM_SETTINGS_STORAGE_KEY];
+    for (const key of keys) localStorage.setItem(key, serializeStoredSettings(initial));
+
+    await renderHook();
+    await act(async () => current.saveSettings({ ...current.settings, windLimit: 4 }));
+
+    const remoteValue = serializeStoredSettings({ ...initial, daylightOnly: false });
+    for (const key of keys) localStorage.setItem(key, remoteValue);
+    await flushSettingsWrite();
+
+    const merged = { windLimit: 4, daylightOnly: false };
+    expect(current.settings).toMatchObject(merged);
+    for (const key of keys) {
+      await act(async () => {
+        window.dispatchEvent(new StorageEvent('storage', {
+          key,
+          newValue: remoteValue,
+          storageArea: localStorage,
+        }));
+      });
+      expect(current.settings, key).toMatchObject(merged);
+      expect(storedRecord(key)).toMatchObject(merged);
+    }
+  });
+
   it('merges independent concurrent tab edits against the newest stored fields', async () => {
     const initial = customSettings({
       windLimit: 5.5,

@@ -14,7 +14,13 @@ const NARROW_SCREEN = '(max-width: 480px)';
 // wrapped to three or four rows of tiny text, so it shows the verdict instead -
 // which is the part worth reading at a glance anyway.
 function useNarrowScreen(): boolean {
-  const [narrow, setNarrow] = useState(false);
+  // Resolve the first client render from the real viewport. Starting wide and
+  // correcting in the effect made the long phrase paint briefly on phones,
+  // then reflow into the short verdict after the first render.
+  const [narrow, setNarrow] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia(NARROW_SCREEN).matches;
+  });
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return undefined;

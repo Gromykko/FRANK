@@ -44,7 +44,7 @@ export const da: Record<string, string> = {
   'Hourly forecast timeline': 'Timeprognosens tidslinje',
   // Explains the striped, time-span columns where the matrix stops being hourly.
   // ── Meteogram outlook legend ──────────────────────────────────────────────
-  'Columns like 02–08 show a 6-hour block.': 'Kolonner som 02–08 viser en 6-timers blok.',
+  'Columns show 6-hour blocks, or occasionally 12-hour blocks.': 'Kolonnerne viser 6-timers blokke og i enkelte tilfælde 12-timers blokke.',
   'Waves and water temperature: the highest waves and coldest water.':
     'Bølger og vandtemperatur: højeste bølger og koldeste vand.',
   'Wind and air temperature show the forecast at the start of the block.':
@@ -56,11 +56,11 @@ export const da: Record<string, string> = {
   'Water level: above mean, below mean, spans both sides, or at mean.':
     'Niveau: over middel, under middel, på begge sider eller ved middel.',
   'Tap a block for its numbers.': 'Tryk på en blok for at se tallene.',
-  '6-hour blocks': '6-timers blokke',
-  'How to read the 6-hour blocks': 'Sådan læser du 6-timers blokkene',
+  'Outlook blocks': 'Prognoseblokke',
+  'How to read the outlook blocks': 'Sådan læser du prognoseblokkene',
   'The bar under each column: green {0}, amber {1}, red {2}.':
     'Bjælken under hver kolonne: grøn {0}, gul {1}, rød {2}.',
-  'Gusts are not forecast for these blocks.': 'Vindstød varsles ikke for disse blokke.',
+  'Gusts are usually unavailable in these blocks; when present, they are shown.': 'Vindstød er normalt ikke tilgængelige i disse blokke. Når de findes, vises de.',
   'Detailed Graphs': 'Detaljerede grafer',
   'Wind, waves, water level, and temperature': 'Vind, bølger, niveau og temperatur',
   'Loading charts...': 'Indlæser grafer...',
@@ -305,6 +305,9 @@ export const da: Record<string, string> = {
   // Standalone label for the timeline cell's screen-reader readings (the
   // lowercase 'gusts {0}' below is the inline snapshot form).
   'Gusts': 'Vindstød',
+  'Gusts not forecast': 'Vindstød ikke varslet',
+  'Wind from {0}': 'Vind fra {0}',
+  'Wind direction unknown': 'Vindretning ukendt',
   'Waves': 'Bølger',
   'Water': 'Vand',
   'Level': 'Niveau',
@@ -366,8 +369,7 @@ export const da: Record<string, string> = {
   '{0} hr {1} min': '{0} time {1} min',
   '{0} hrs {1} min': '{0} timer {1} min',
   'outlook': 'udsigt',
-  'Outlook window, approximately {0}:00 to {1}:00':
-    'Udsigtsvindue, cirka {0}:00 til {1}:00',
+  'Outlook window, approximately {0} to {1}': 'Udsigtsvindue, cirka {0} til {1}',
   'Launch window {0}:00 to {1}:00, {2}': 'Rovindue {0}:00 til {1}:00, {2}',
   'Launch window {0} to {1}, {2}': 'Rovindue {0} til {1}, {2}',
   ', partly outside daylight': ', delvist uden for dagslys',
@@ -498,8 +500,8 @@ export const da: Record<string, string> = {
     'Tjek fra {0} m/s · maksimum {1} m/s',
   'm/s': 'm/s',
   'm': 'm',
-  "Each check point sits at 80% of the maximum you set. It is FRANK's own headroom rule — open the manual above for the detail.":
-    'Hvert tjekpunkt ligger på 80% af det maksimum, du sætter. Det er FRANKs egen margenregel — åbn manualen ovenfor for detaljerne.',
+  "Wind and wave checks begin at 80% of the maximum you set. This is FRANK's own headroom rule. Water temperature uses the two boundaries below.":
+    'Tjek af vind og bølger begynder ved 80% af det maksimum, du sætter. Det er FRANKs egen margenregel. Vandtemperaturen bruger de to grænser nedenfor.',
   'Wind check from {0} m/s. If gust checking is on, gusts are checked from {1} m/s with a derived maximum of {2} m/s.':
     'Vind tjekkes fra {0} m/s. Hvis kontrol af vindstød er slået til, tjekkes de fra {1} m/s med et beregnet maksimum på {2} m/s.',
   'Wave check from {0} m.': 'Bølger tjekkes fra {0} m.',
@@ -514,7 +516,7 @@ export const da: Record<string, string> = {
   'Water temperature limit enabled': 'Grænse for vandtemperatur slået til',
   '°C water': '°C vand',
   'water temperature check boundary': 'kontrolgrænse for vandtemperatur',
-  '0 ice': '0 is',
+  '0°C': '0 °C',
   'Within limit from {0}°': 'Inden for grænsen fra {0}°',
   '25 summer': '25 sommer',
   'Not recommended at or below': 'Frarådes ved eller under',
@@ -528,7 +530,8 @@ export const da: Record<string, string> = {
   '1 hour': '1 time',
   '{0} hours': '{0} timer',
   'Daylight Only': 'Kun dagslys',
-  'Night hours need a check before launch': 'Nattetimer skal tjekkes, før du tager på vandet',
+  'When on, night hours stay out of launch windows and are flagged in the forecast':
+    'Når indstillingen er slået til, kommer nattetimer ikke med i rovinduer og markeres i prognosen',
   'Local wind sectors': 'Lokale vindsektorer',
   'Optional stricter limits for {0}, based on broad area estimates':
     'Valgfrie, strammere grænser for {0}, baseret på grove skøn for området',
@@ -581,8 +584,8 @@ export const da: Record<string, string> = {
     'FRANK bruger en komplet havprognose, selv om DMI returnerer et andet modelpunkt end tidligere. Den tekniske statusside viser både det ønskede og det returnerede punkt, så ændringen kan undersøges. Det giver ingen advarsel i den offentlige prognose og ændrer ikke vurderingen.',
   'These documents describe training and assessment conditions, not guaranteed safe conditions. Local wind sectors, gusts, temperature, weather, daylight, route, equipment, and club rules may all require a stricter decision.':
     'Dokumenterne beskriver forhold ved træning og prøver, ikke garanteret sikre forhold. Lokale vindsektorer, vindstød, temperatur, vejr, dagslys, rute, udstyr og klubregler kan alle tale for en strengere vurdering.',
-  "The automatic 80% check point is FRANK's own headroom rule, not a threshold published by DKF or IPP.":
-    'Det automatiske tjekpunkt ved 80% er FRANKs egen margenregel, ikke en grænse offentliggjort af DKF eller IPP.',
+  "For wind, gusts, waves, and optional wind sectors, the automatic 80% check point is FRANK's own headroom rule. DKF and IPP do not publish that threshold.":
+    'Det automatiske tjekpunkt ved 80% for vind, vindstød, bølger og valgfrie vindsektorer er FRANKs egen margenregel. DKF og IPP offentliggør ikke den grænse.',
   '1. How rules combine': '1. Sådan kombineres reglerne',
   '3. Wave height': '3. Bølgehøjde',
   'FRANK compares significant wave height with the maximum in your profile:':
@@ -609,8 +612,8 @@ export const da: Record<string, string> = {
     'Middelvinden ligger fra {0} til og med {1} m/s, eller et vindstød, der kontrolleres, ligger fra sit eget tjekpunkt til og med sit maksimum.',
   'Mean wind is above {0} m/s, or an enabled gust check is above its maximum.':
     'Middelvinden er over {0} m/s, eller et vindstød, der kontrolleres, er over sit maksimum.',
-  'When mean wind and gusts both reach their check point, FRANK shows only the mean-wind explanation — the two say the same thing. A gust explanation on its own means the gusts are high relative to the mean wind, which is exactly what this check is for.':
-    'Når middelvind og vindstød begge når deres tjekpunkt, viser FRANK kun forklaringen om middelvind — de to siger det samme. En forklaring om vindstød alene betyder, at vindstødene er høje i forhold til middelvinden, og det er netop det, dette tjek er til for.',
+  'FRANK hides the gust explanation when the mean-wind result is equally or more restrictive. If gusts produce the stricter result, their explanation stays. A gust explanation on its own means mean wind stayed below its check point while gusts reached theirs.':
+    'FRANK skjuler forklaringen om vindstød, når vurderingen af middelvinden er lige så streng eller strengere. Hvis vindstødene giver den strengeste vurdering, bliver deres forklaring stående. En forklaring om vindstød alene betyder, at middelvinden blev under sit tjekpunkt, mens vindstødene nåede deres.',
   "For example, a mean-wind maximum of {0} m/s gives a derived gust maximum of {1} m/s. The factor is FRANK's rule of thumb.":
     'Et maksimum for middelvind på {0} m/s giver for eksempel et beregnet maksimum for vindstød på {1} m/s. Faktoren er FRANKs egen tommelfingerregel.',
   'It stays fixed instead of learning from recent forecasts, so the limit does not move with the weather it is meant to judge.':
@@ -623,8 +626,8 @@ export const da: Record<string, string> = {
     'DKF/IPP-materialet bag profilerne offentliggør ikke særskilte talgrænser for vindstød.',
   "also treats gusts as relevant in an official kayak forecast. FRANK does not copy that forecast's local Great Lakes thresholds. If you turn gust checking off, the forecast still shows gusts, but they do not affect the verdict.":
     'regner også vindstød som relevante i en officiel kajakprognose. FRANK kopierer ikke prognosens lokale grænser for De Store Søer. Slår du kontrollen af vindstød fra, vises vindstødene stadig i prognosen, men de påvirker ikke vurderingen.',
-  'MET does not publish gusts for the longer-range 6- or 12-hour outlook blocks. When that happens, FRANK says the gust is unavailable and judges the outlook only from the readings the block contains.':
-    'MET varsler ikke vindstød i langtidsudsigtens blokke på 6 eller 12 timer. Når det sker, oplyser FRANK, at vindstød mangler, og vurderer kun udsigten ud fra blokkens øvrige målinger.',
+  'Gusts are usually unavailable in the longer-range 6- or 12-hour outlook blocks. When absent, FRANK says the gust is unavailable and judges the outlook only from the readings the block contains.':
+    'Langtidsudsigtens blokke på 6 eller 12 timer indeholder som regel ikke vindstød. Når de mangler, oplyser FRANK det og vurderer kun udsigten ud fra blokkens øvrige målinger.',
   '5. Local wind sectors': '5. Lokale vindsektorer',
   'These limits are optional and off by default. If you turn them on, FRANK applies separate wind limits to the fixed sectors below for {0}. A sector limit can make your profile stricter.':
     'Disse grænser er valgfrie og slået fra som standard. Slår du dem til, bruger FRANK særskilte vindgrænser for de faste sektorer nedenfor ved {0}. En sektorgrænse kan gøre din profil strengere.',
@@ -687,15 +690,15 @@ export const da: Record<string, string> = {
   'Weather only mode shows these conditions without applying any FRANK verdict rules.':
     'Kun vejr viser disse forhold uden at anvende FRANKs vurderingsregler.',
   'weather': 'vejr',
-  'FRANK checks every enabled rule for each hour. The':
-    'FRANK kontrollerer hver aktiveret regel for hver time. Det',
+  'FRANK checks every enabled rule for each forecast hour or outlook block. The':
+    'FRANK kontrollerer hver aktiveret regel for hver prognosetime eller blok i langtidsudsigten. Det',
   'most restrictive result': 'strengeste resultat',
-  'becomes the overall rating. A rule can raise the result (Within limits → Check before launch → Not recommended), but it cannot lower a result set by another rule:':
-    'bliver den samlede vurdering. En regel kan hæve resultatet (Inden for grænserne → Tjek før du tager på vandet → Frarådes), men den kan ikke sænke et resultat, som en anden regel har sat:',
-  'If any rule says Not recommended, the whole hour is Not recommended, even if every other reading is within its limit.':
-    'Hvis én regel siger Frarådes, frarådes hele timen, også selv om alle andre målinger er inden for deres grænser.',
-  'A rule that only asks for a check, such as the daylight rule, cannot make an hour Not recommended by itself.':
-    'En regel, der kun beder dig tjekke forholdene, som dagslysreglen, kan ikke alene føre til, at timen frarådes.',
+  'becomes the rating for that period. A rule can raise the result (Within limits → Check before launch → Not recommended), but it cannot lower a result set by another rule:':
+    'bliver vurderingen for den periode. En regel kan hæve resultatet (Inden for grænserne → Tjek før du tager på vandet → Frarådes), men den kan ikke sænke et resultat, som en anden regel har sat:',
+  'If any rule says Not recommended, the whole period is Not recommended, even if every other reading is within its limit.':
+    'Hvis én regel siger Frarådes, frarådes hele perioden, også selv om alle andre målinger er inden for deres grænser.',
+  'A rule that only asks for a check, such as the daylight rule, cannot make a period Not recommended by itself.':
+    'En regel, der kun beder dig tjekke forholdene, som dagslysreglen, kan ikke alene føre til, at perioden frarådes.',
   'FRANK lists each separate problem it finds. If the general and local-sector limits flag the same mean wind, only the controlling wind explanation is shown.':
     'FRANK viser hvert særskilt problem, den finder. Hvis den generelle grænse og en lokal sektorgrænse markerer den samme middelvind, vises kun den afgørende vindbegrundelse.',
   '4. Water temperature': '4. Vandtemperatur',
@@ -726,14 +729,9 @@ export const da: Record<string, string> = {
   'a continuous hourly window can cross local midnight. The calendar draws its pieces on the matching days, and the list names the end day when needed.':
     'et sammenhængende timevindue kan krydse lokal midnat. Kalenderen tegner delene på de rigtige dage, og listen angiver slutdagen, når det er nødvendigt.',
   'Longer range:': 'Længere sigt:',
-  'beyond the hourly forecast, coarser outlook blocks (6 hours, occasionally 12) form windows from the readings available in each block. Gusts are not published there. These windows are marked "Outlook"; treat them as planning hints, not commitments.':
-    'ud over timeprognosen danner grovere udsigtsblokke (6 timer, af og til 12) vinduer ud fra de målinger, der findes i hver blok. Vindstød varsles ikke her. Vinduerne markeres som "Udsigt"; brug dem som fingerpeg til planlægningen, ikke som løfter.',
-  'When no window qualifies, FRANK says how many continuous stretches came close so you can find them on the timeline. It does not list them as windows.':
-    'Når intet rovindue opfylder kravene, fortæller FRANK, hvor mange sammenhængende perioder der var tæt på, så du kan finde dem i tidslinjen. De vises ikke som rovinduer.',
+  'beyond the hourly forecast, coarser outlook blocks (6 hours, occasionally 12) form windows from the readings available in each block. Gusts are usually unavailable in these blocks; when absent, FRANK uses the other readings. These windows are marked "Outlook"; treat them as planning hints, not commitments.':
+    'ud over timeprognosen danner grovere udsigtsblokke (6 timer, af og til 12) vinduer ud fra de målinger, der findes i hver blok. Vindstød mangler som regel i disse blokke; når de mangler, bruger FRANK de øvrige målinger. Vinduerne markeres som "Udsigt"; brug dem som fingerpeg til planlægningen, ikke som løfter.',
+  'When no window qualifies but near-limit stretches exist, FRANK says how many continuous stretches came close so you can find them on the timeline. It does not list them as windows.':
+    'Når intet rovindue opfylder kravene, men der findes perioder tæt på grænserne, fortæller FRANK, hvor mange sammenhængende perioder der var tæt på, så du kan finde dem i tidslinjen. De vises ikke som rovinduer.',
   'Close': 'Luk',
-  'DMI maintenance may delay wave and water-level forecasts':
-    "Vedligehold kan forsinke DMI's prognoser for bølger og vandstand",
-  'DMI says maintenance at its supercomputer provider may delay wave and water-level forecasts from 31 August through 10 September. FRANK keeps the latest complete forecast and checks again automatically. Check the forecast age before you launch.':
-    "DMI oplyser, at vedligeholdelse hos deres supercomputerleverandør kan forsinke prognoser for bølger og vandstand fra 31. august til og med 10. september. FRANK viser den seneste komplette prognose og tjekker automatisk igen. Tjek prognosens alder, før du tager på vandet.",
-  "Read DMI's maintenance notice": "Læs DMI's meddelelse om vedligeholdelse",
 };

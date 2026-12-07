@@ -295,7 +295,7 @@ export default function SafetyLimitsPanel({ settings, updateSettings, saveFailed
           </p>
 
           <p className="settings-headroom-note">
-            {t("Each check point sits at 80% of the maximum you set. It is FRANK's own headroom rule — open the manual above for the detail.")}
+            {t("Wind and wave checks begin at 80% of the maximum you set. This is FRANK's own headroom rule. Water temperature uses the two boundaries below.")}
           </p>
 
           <div className="limit-cards">
@@ -424,7 +424,7 @@ export default function SafetyLimitsPanel({ settings, updateSettings, saveFailed
                 invert
                 cautionStart={settings.waterTempDangerBelow}
                 cautionEnd={settings.waterTempTakeCareBelow}
-                leftLabel={t('0 ice')}
+                leftLabel={t('0°C')}
                 midLabel={t('Within limit from {0}°', settings.waterTempTakeCareBelow)}
                 rightLabel={t('25 summer')}
               />
@@ -558,7 +558,7 @@ export default function SafetyLimitsPanel({ settings, updateSettings, saveFailed
                 <Sun size={18} className="setting-icon is-sun" />
                 <div className="limit-titles">
                   <span className="limit-name">{t('Daylight Only')}</span>
-                  <span className="limit-hint">{t('Night hours need a check before launch')}</span>
+                  <span className="limit-hint">{t('When on, night hours stay out of launch windows and are flagged in the forecast')}</span>
                 </div>
               </div>
               <ToggleSwitch

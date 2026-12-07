@@ -40,7 +40,7 @@ export default function TripProfilePanel({ tripMode, onTripModeChange }: TripPro
   useEffect(() => {
     if (!showInfo) return;
     const closeOnEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         setShowInfo(false);
         infoBtnRef.current?.focus();
       }
@@ -92,7 +92,7 @@ export default function TripProfilePanel({ tripMode, onTripModeChange }: TripPro
         }}
       >
         <span className="frank-mode-indicator" aria-hidden="true" />
-        {MODES.map(({ value, label }) => {
+        {MODES.map(({ value, label }, index) => {
           const isOn = !weatherOnly && tripMode === value;
           return (
             <button
@@ -100,7 +100,10 @@ export default function TripProfilePanel({ tripMode, onTripModeChange }: TripPro
               type="button"
               role="radio"
               aria-checked={isOn}
-              tabIndex={isOn ? 0 : -1}
+              // Weather-only deliberately leaves every profile unchecked, but
+              // a radiogroup must still expose one keyboard entry point. The
+              // first profile is where the existing arrow-key model starts.
+              tabIndex={isOn || (weatherOnly && index === activeIdx) ? 0 : -1}
               className={`frank-mode ${isOn ? 'is-on' : ''}`}
               onClick={() => onTripModeChange(value)}
             >

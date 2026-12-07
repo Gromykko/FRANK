@@ -260,3 +260,39 @@ describe('PaddlePlanner empty state', () => {
     expect(text).not.toContain('continuous stretches');
   });
 });
+
+describe('PaddlePlanner clipped outlook', () => {
+  it('announces partial-hour outlook times without appending seconds', async () => {
+    const data = [block('2026-12-01T12:00:00Z', 3, 0.2), block('2026-12-01T18:00:00Z', 3, 0.2)];
+    const window: LaunchWindow = { startIndex: 0, endIndex: 0, lowConfidence: true,
+      effectiveStartMs: Date.parse('2026-12-01T15:30:00Z'), duration: 2.5 };
+    await act(async () => root.render(<LanguageProvider><PaddlePlanner data={data} statuses={['safe', 'safe']}
+      limitsOff={false} windows={[window]} warnings={[]} sunrises={[]} sunsets={[]} onSelectIndex={vi.fn()}
+      startIndex={0} minDuration={2} nearLimitCount={0} /></LanguageProvider>));
+    await act(async () => [...host.querySelectorAll<HTMLButtonElement>('.view-toggle button')].find((button) => button.textContent === 'Calendar')!.click());
+    expect(host.querySelector('.gantt-bar')?.getAttribute('aria-label')).toContain('16:30 to 19:00');
+  });
+
+  it('uses the daylight slice date and selects its containing block', async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(Navigator.prototype, 'share', { configurable: true, value: share });
+    const select = vi.fn();
+    const data = [12, 18, 24, 30, 36, 42].map((hour, i) => block(new Date(Date.UTC(2026, 11, 1, hour)).toISOString(), i < 3 ? 15 : i === 5 ? 7 : 3, i < 3 ? 1.5 : i === 5 ? 0.7 : 0.2));
+    const window: LaunchWindow = { startIndex: 0, endIndex: 4, duration: 7, lowConfidence: true, daylightPartial: true,
+      daylightStartMs: Date.UTC(2026, 11, 2, 8), daylightEndMs: Date.UTC(2026, 11, 2, 15) };
+    await act(async () => root.render(<LanguageProvider><PaddlePlanner data={data} statuses={data.map(() => 'safe')}
+      limitsOff={false} windows={[window]} warnings={[{ event: 'Wind', colour: 'yellow', areaDesc: 'East Jutland', effective: '2026-12-01T12:00:00Z', expires: '2026-12-01T18:00:00Z', url: 'https://example.test' }]} sunrises={[]} sunsets={[]} onSelectIndex={select}
+      startIndex={0} minDuration={2} nearLimitCount={0} /></LanguageProvider>));
+    expect(host.querySelector('.tide-day-inline')?.textContent).toContain('2 Dec');
+    expect(host.querySelector('.tide-conditions')?.textContent).toContain('3–7 m/s wind · 0.20–0.70 m waves');
+    await act(async () => host.querySelector<HTMLButtonElement>('.tide-row')!.click());
+    expect(select).toHaveBeenCalledWith(3);
+    await act(async () => { host.querySelector<HTMLButtonElement>('.tide-share')!.click(); await Promise.resolve(); });
+    expect(share.mock.calls[0]?.[0]?.text).toContain('Wed 2 09:00–16:00');
+    expect(share.mock.calls[0]?.[0]?.text).toContain('Wind 3–7 m/s, waves 0.20–0.70 m.');
+    expect(host.querySelector('.tide-caveat')).toBeNull();
+    await act(async () => [...host.querySelectorAll<HTMLButtonElement>('.view-toggle button')].find((button) => button.textContent === 'Calendar')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('.gantt-bar')!.click());
+    expect(select).toHaveBeenLastCalledWith(3);
+  });
+});

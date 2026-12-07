@@ -1,13 +1,15 @@
 import { memo, useState, useEffect, useMemo, useRef } from 'react';
 import { Sun, Cloud, CloudRain, CloudLightning, CloudSnow, CloudSun, CloudOff, ArrowDown, ArrowUp, ArrowUpDown, Minus } from 'lucide-react';
 import { formatDateMedium, isSameLocationDay, locationHourLabel } from '../utils/date';
+import { compassPoint } from '../utils/compass';
 import { formatReading, formatLevelCm, NO_READING_TEXT } from '../utils/number';
 import { blockHourRange } from '../features/forecast/blockHours';
 import { useLang } from '../i18n';
 import type { HourlyData } from '../features/forecast/types';
-import { getMetWeatherIconKind } from '../features/forecast/weatherSymbols';
+import { getMetWeatherDescription, getMetWeatherIconKind } from '../features/forecast/weatherSymbols';
 import { RATING_WORD } from '../features/safety/analyzeSafetyConditions';
 import type { DisplayStatus } from '../features/safety/analyzeSafetyConditions';
+import { preferredScrollBehavior } from '../utils/motion';
 
 interface TimelineBarProps {
   data: HourlyData[];
@@ -116,7 +118,7 @@ export default memo(function TimelineBar({ data, statuses, selectedIndex, onSele
     if (Math.abs(el.scrollLeft - target) < 1) return;
     programmaticTargetRef.current = target;
     lastDistanceRef.current = null;
-    el.scrollTo({ left: target, behavior: 'smooth' });
+    el.scrollTo({ left: target, behavior: preferredScrollBehavior() });
   };
 
   useEffect(() => {
@@ -162,7 +164,7 @@ export default memo(function TimelineBar({ data, statuses, selectedIndex, onSele
     if (scrollRef.current) {
       const scrollLeft = scrollRef.current.scrollLeft;
       const nearest = Math.round(scrollLeft / hourCellWidth) * hourCellWidth;
-      scrollRef.current.scrollTo({ left: nearest, behavior: 'smooth' });
+      scrollRef.current.scrollTo({ left: nearest, behavior: preferredScrollBehavior() });
     }
   };
 
@@ -309,7 +311,7 @@ export default memo(function TimelineBar({ data, statuses, selectedIndex, onSele
         setActiveDayIndex(dayIdx);
         const tab = tabsRef.current?.children[dayIdx] as HTMLElement | undefined;
         if (tab && tabsRef.current) {
-          tabsRef.current.scrollTo({ left: tab.offsetLeft, behavior: 'smooth' });
+          tabsRef.current.scrollTo({ left: tab.offsetLeft, behavior: preferredScrollBehavior() });
         }
       }
     };
@@ -326,7 +328,7 @@ export default memo(function TimelineBar({ data, statuses, selectedIndex, onSele
       if (tabsRef.current) {
         const tab = tabsRef.current.children[dayIdx] as HTMLElement;
         if (tab) {
-          tabsRef.current.scrollTo({ left: tab.offsetLeft, behavior: 'smooth' });
+          tabsRef.current.scrollTo({ left: tab.offsetLeft, behavior: preferredScrollBehavior() });
         }
       }
     }
@@ -363,7 +365,7 @@ export default memo(function TimelineBar({ data, statuses, selectedIndex, onSele
     if (tabsRef.current) {
       const tab = tabsRef.current.children[index] as HTMLElement;
       if (tab) {
-        tabsRef.current.scrollTo({ left: tab.offsetLeft, behavior: 'smooth' });
+        tabsRef.current.scrollTo({ left: tab.offsetLeft, behavior: preferredScrollBehavior() });
       }
     }
     if (days[index] && days[index].hours.length > 0) {
@@ -429,7 +431,7 @@ export default memo(function TimelineBar({ data, statuses, selectedIndex, onSele
           if (tabsRef.current) {
             const tab = tabsRef.current.children[i] as HTMLElement;
             if (tab) {
-              tabsRef.current.scrollTo({ left: tab.offsetLeft, behavior: 'smooth' });
+              tabsRef.current.scrollTo({ left: tab.offsetLeft, behavior: preferredScrollBehavior() });
             }
           }
         }
@@ -710,9 +712,18 @@ export default memo(function TimelineBar({ data, statuses, selectedIndex, onSele
                   && formatLevelCm(hourData.tideLevelMax) !== formatLevelCm(hourData.tideLevelMin)
                   ? t('{0} to {1} cm', formatLevelCm(hourData.tideLevelMin), formatLevelCm(hourData.tideLevelMax))
                   : `${formatLevelCm(isBlock ? hourData.tideLevelMax : hourData.tideLevel)} cm`;
+                const gustReading = Number.isFinite(hourData.windGust)
+                  ? `${t('Gusts')} ${formatReading(hourData.windGust, 1)} m/s`
+                  : t('Gusts not forecast');
+                const direction = hourData.windDirection;
+                const windOrigin = Number.isFinite(direction)
+                  ? t('Wind from {0}', `${Math.round(direction) % 360}° ${t(compassPoint(direction))}`)
+                  : t('Wind direction unknown');
                 const cellReadings = [
+                  t(getMetWeatherDescription(hourData.symbolCode)),
+                  windOrigin,
                   `${t('Wind')} ${formatReading(hourData.windSpeed, 1)} m/s`,
-                  `${t('Gusts')} ${formatReading(hourData.windGust, 1)} m/s`,
+                  gustReading,
                   `${t('Waves')} ${formatReading(hourData.waveHeight, 2)} m`,
                   `${t('Level')} ${levelReading}`,
                   `${t('Air')} ${formatReading(hourData.tempAir, 1)}°C`,
@@ -739,7 +750,7 @@ export default memo(function TimelineBar({ data, statuses, selectedIndex, onSele
       </div>
 
       {/* Nothing explained the columns that stop being hourly. Past the hourly
-          range the matrix continues in 6-hour blocks: striped values,
+          range the matrix continues in 6- or 12-hour blocks: striped values,
           and a header reading a span like "02-08" instead of a single hour. All
           of it visual only, so a reader had no way to learn what it meant.
           A legend, not a paragraph: the first version said the same things in
@@ -757,18 +768,18 @@ export default memo(function TimelineBar({ data, statuses, selectedIndex, onSele
             className="outlook-note-toggle"
             // Visually it is a section label short enough to survive uppercase
             // tracking at 320px; the accessible name keeps the full intent.
-            aria-label={t('How to read the 6-hour blocks')}
+            aria-label={t('How to read the outlook blocks')}
             aria-expanded={showOutlookInfo}
             aria-controls="timeline-outlook-info"
             onClick={() => setShowOutlookInfo((v) => !v)}
           >
-            {t('6-hour blocks')}
+            {t('Outlook blocks')}
             <span className="settings-info-btn" aria-hidden="true">?</span>
           </button>
           {showOutlookInfo && (
             <div id="timeline-outlook-info" className="outlook-note-body">
               <p className="outlook-note-lead">
-                {t('Columns like 02–08 show a 6-hour block.')}
+                {t('Columns show 6-hour blocks, or occasionally 12-hour blocks.')}
               </p>
               <ul className="outlook-note-list">
                 <li>{t('Waves and water temperature: the highest waves and coldest water.')}</li>
@@ -792,7 +803,7 @@ export default memo(function TimelineBar({ data, statuses, selectedIndex, onSele
                     t(RATING_WORD.danger).toLowerCase(),
                   )}
                 </li>
-                <li>{t('Gusts are not forecast for these blocks.')}</li>
+                <li>{t('Gusts are usually unavailable in these blocks; when present, they are shown.')}</li>
               </ul>
               <p className="outlook-note-lead">{t('Tap a block for its numbers.')}</p>
             </div>

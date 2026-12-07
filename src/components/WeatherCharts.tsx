@@ -20,6 +20,7 @@ import {
   type SafetySettings,
 } from '../features/safety/presets';
 import { Wind, Waves, ArrowDownUp, Thermometer } from 'lucide-react';
+import { preferredScrollBehavior } from '../utils/motion';
 
 interface WeatherChartsProps {
   data: HourlyData[];
@@ -179,6 +180,9 @@ export default memo(function WeatherCharts({ data, settings, selectedIndex, onSe
   const chartSelectedIndexRef = useRef<number | null>(null);
 
   const handleMouseDown = (e: React.MouseEvent) => {
+    // Preserve the native context-menu gesture. A secondary click must not
+    // enter drag mode and leave text selection disabled.
+    if (e.button !== 0) return;
     const el = scrollRef.current;
     if (!el) return;
     // A press on the native scrollbar (below the client area) must stay
@@ -230,7 +234,7 @@ export default memo(function WeatherCharts({ data, settings, selectedIndex, onSe
     // often lands on a half-clipped cell at the screen edge - treating that
     // as "out of view" yanked the chart a screenful left.
     if (targetScroll + HOUR_CELL_WIDTH <= el.scrollLeft || targetScroll >= el.scrollLeft + el.clientWidth) {
-      el.scrollTo({ left: targetScroll, behavior: 'smooth' });
+      el.scrollTo({ left: targetScroll, behavior: preferredScrollBehavior() });
     }
   }, [selectedIndex, startIndex, displayData.length]);
 

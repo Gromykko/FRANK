@@ -6,6 +6,19 @@ import TripProfilePanel from '../../src/components/TripProfilePanel';
 import { LanguageProvider } from '../../src/i18n';
 
 describe('TripProfilePanel localisation', () => {
+  it('keeps one profile keyboard-reachable while weather-only is active', () => {
+    const container = document.createElement('div');
+    container.innerHTML = renderToStaticMarkup(
+      <LanguageProvider>
+        <TripProfilePanel tripMode="weather" onTripModeChange={vi.fn()} />
+      </LanguageProvider>,
+    );
+
+    const radios = [...container.querySelectorAll('[role="radio"]')];
+    expect(radios.every((radio) => radio.getAttribute('aria-checked') === 'false')).toBe(true);
+    expect(radios.filter((radio) => radio.getAttribute('tabindex') === '0')).toEqual([radios[0]]);
+  });
+
   it('translates every visible profile label in Danish', () => {
     const container = document.createElement('div');
     container.innerHTML = renderToStaticMarkup(

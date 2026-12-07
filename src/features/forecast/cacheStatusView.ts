@@ -38,8 +38,8 @@ export interface CacheStatusInput {
 // Turns the worker's cacheHealth into the header's label/detail/tone. Pure and
 // unit-tested so the exact user-facing wording is pinned. A partial update names
 // the delayed forecast source, not the provider's operational failure mode;
-// provider diagnostics belong on /status. Kept out of App.tsx, which can't be
-// driven into these states in a test (the build embeds a static forecast cache).
+// provider diagnostics belong on /status. Keeping this separate from App.tsx
+// lets tests cover each state without driving the network/React lifecycle.
 // How far ahead of this browser's clock a worker timestamp may sit before we
 // stop believing it. Comfortably over ordinary clock drift and request latency,
 // far under any staleness window.
@@ -194,7 +194,7 @@ export interface DerivedCacheStatus {
   expandedDetail: string;
   // Stale AND old enough (6h+) to warrant the amber page-level warning.
   showRefreshWarning: boolean;
-  // Payload built by older worker logic than this client expects.
+  // Human-readable age of the assembled forecast, empty if its clock is invalid.
   forecastAgeLabel: string;
   // True only when a request or the Worker payload confirms a failed refresh.
   // A forecast can be old without this being true.
@@ -202,9 +202,8 @@ export interface DerivedCacheStatus {
 }
 
 // Everything the header + warning banners need, derived in one pure place from
-// the payload's sources block. App.tsx stays composition-only; this stays
-// testable (the app build embeds a static forecast cache, so these states
-// can't be exercised from the UI).
+// the payload's sources block. App.tsx composes the result; this pure function
+// can be tested with explicit timestamps, connectivity and request outcomes.
 export function deriveCacheStatus(args: {
   sources: WeatherData['sources'];
   refreshing: boolean;
